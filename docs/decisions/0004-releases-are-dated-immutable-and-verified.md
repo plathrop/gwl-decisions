@@ -1,7 +1,7 @@
 ---
 id: "DR-0004"
-title: "Releases are dated, immutable, and signed"
-summary: "Adopters pin dated immutable signed tags, verified off-forge; the tool reports its release and an identity hash."
+title: "Releases are dated, immutable, and verified"
+summary: "Adopters pin dated immutable tags; the tagged commit must be signed and on main, checked before the tag is pushed."
 date: "2026-12-10"
 authors: ["deepseek-v4.1-flash"]
 reviewers: []
@@ -10,7 +10,7 @@ status:
 supersedes: []
 ---
 
-# DR-0004: Releases are dated, immutable, and signed
+# DR-0004: Releases are dated, immutable, and verified
 
 ## Context
 
@@ -51,13 +51,15 @@ tool reports the release and a hash of its normative surface.**
    after the first tag is a rule with a privileged exception. A release that is
    wrong is followed by another release; it is never re-cut, and adopters never
    have to wonder whether a tag they pinned still names what it named.
-4. Tags are **signed, and the signature is verified where it can be**. A tag
-   ruleset's signing rule is described in terms of commits, not tag objects, so
-   it is not the mechanism this decision rests on: verification is
-   `git verify-tag` against a committed `allowed_signers` file, run **before the
-   tag is pushed**, because immutability means a pushed tag can no longer be
-   corrected. The ruleset's signing rule stays as a second layer, and what it
-   actually checks is measured rather than assumed.
+4. Tags are **annotated and not required to be signed**. A release rests on two
+   properties instead, and a tag signature is neither: the tag is immutable, and
+   the tagged commit came through `main` — signed, and an ancestor of it. A tag
+   signature attests a tag object whose only content is a message; the commit
+   signature already attests the code, and immutability freezes the pin, so
+   signing the tag adds ceremony without adding a property. The procedure
+   asserts both before the tag is pushed — `git verify-commit` against the
+   committed `allowed_signers`, and `git merge-base --is-ancestor` against
+   `main` — because a published tag can no longer be corrected.
 5. The annotated tag message carries the release note's headline, so `git tag
    -n` is a table of contents.
 
@@ -95,11 +97,20 @@ tool reports the release and a hash of its normative surface.**
   immutability clause is a promise rather than a construction — the weaker
   thing by this repository's own standard. Applying it is tracked
   (`DRS-qpggv3`) and belongs before the first tag, not with it.
-- Signature verification sits in the release job and in the release procedure,
-  not in the path of the push: someone can still push a tag and skip both. That
-  is weaker than an enforced gate, and it is stated rather than papered over.
-  Closing it means pushing tags only from a workflow that verifies first, which
-  is a change to the release mechanism and not to this decision.
+- Both checks sit in the release procedure and in the release job, not in the
+  path of the push: someone can still push a tag and skip them. That is weaker
+  than an enforced gate, and it is stated rather than papered over. Closing it
+  means pushing tags only from a workflow that verifies first, which is a change
+  to the release mechanism and not to this decision.
+- A tag object's message is unattested. Immutability freezes it and it says no
+  more than the changelog, so nothing should be read into it beyond "this is
+  what was cut" — but nobody signed it.
+- The commit half leans on a property this decision cannot check by itself:
+  that a commit on `main` is signed *because the branch ruleset refuses
+  anything else*. The release check verifies the commit's signature directly, so
+  the two agree independently, and whether the ruleset really refuses an
+  unsigned push is measured in the same experiment as the tag ruleset
+  (`DRS-wtmjx7`).
 - The identity hash will still change for wording edits to `SKILL.md`. That is
   correct for "which rules am I running" and wrong for "which release am I
   running", and the two lines exist precisely so neither has to be the other.
@@ -160,4 +171,6 @@ exists.
   is not a compatibility signal.
 - [`SKILL.md`](../../decisions/SKILL.md) — *Tooling*, where the tool's identity
   is described to an adopter.
+- [`scripts/release`](../../scripts/release) — the procedure, executable: the
+  checks above, in the order they have to happen.
 - `DRS-umlcjc` — the epic carrying the first tag.
