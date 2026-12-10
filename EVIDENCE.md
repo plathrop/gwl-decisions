@@ -80,6 +80,30 @@ pushed to `main`; every operation was checked against `git ls-remote`.
   attribute it to the `deletion` rule; on a branch ruleset targeting the default
   branch, the rule adds nothing, and on a tag ruleset it is the rule that matters.
 
+### 2026-12-10 — the first release's CI verification failed, and why
+
+The `release` job's first run, on tag `2026-12-10`, failed at
+`git fetch --quiet --tags origin` with no message. It failed identically on a
+rerun, so it was not transient.
+
+Cause, read from the job's own checkout log and reproduced locally:
+`actions/checkout` fetches a tag build twice — once with
+`+refs/tags/*:refs/tags/*`, then again with `+<sha>:refs/tags/<tag>` — and the
+second force-points the local tag at the **commit**. The published ref is the
+annotated tag object; the local one is lightweight. A plain `git fetch --tags`
+refuses to correct that (`would clobber existing tag`) and exits 1, and
+`--quiet` suppresses that line completely, so the tool could only report that
+the command had failed. Until the ref is corrected, `git cat-file -t <tag>`
+answers `commit`, so the annotated-tag assertion would have failed as well.
+
+Measured fix: `git fetch --force --tags origin` updates the ref back to the
+remote's tag object and exits 0, and the tool's `verify` then passes all six
+assertions against the published tag in a checkout carrying the same shape.
+
+The release itself was verified before it was published — `release:push` ran the
+same assertions, all green — so this was a defect in the detector, not in the
+release.
+
 ## Before this repository kept records
 
 Everything below this line was written for the `decisions` skill while it lived
