@@ -4,7 +4,7 @@ title: "The protocol moves to its own repository"
 summary: "Own repository, no history carried, artifact-first layout; transport deliberately undecided."
 date: "2026-12-10"
 authors: ["deepseek-v4.1-flash"]
-reviewers: []
+reviewers: ["Grey Lathrop"]
 status:
   state: "Accepted"
 supersedes: []
