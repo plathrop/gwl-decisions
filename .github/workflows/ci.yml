@@ -21,6 +21,9 @@ jobs:
       # The formatter and the tool against each other, which no unit test can
       # do: generate a corpus, format it, then require the audit to pass.
       - run: bash tests/roundtrip.sh
+      # The release procedure against a throwaway origin: it generates its own
+      # signing key, so it needs nothing from the environment but the tools.
+      - run: bash tests/release.sh
 
   test:
     runs-on: ubuntu-latest

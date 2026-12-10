@@ -173,7 +173,7 @@ cmd_push() {
     [[ "$remote_oid" = "$local_oid" ]] ||
         fail "origin has ${remote_oid:-nothing} at $v, not $local_oid; check the remote before trusting this release"
     echo "release: $v is published"
-    echo "  identity: $(python3 "$drs" --version | tail -1)"
+    echo "  identity: $(python3 "$drs" --version | tail -1 | cut -d' ' -f2)"
 }
 
 case "${1:-}" in
