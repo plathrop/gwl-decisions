@@ -82,6 +82,9 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
   repository's dprint config, and requires the audit to pass. It is the only
   place a real formatter meets the tool, so it must keep asserting that the
   formatter actually rewrote something.
+- `bash tests/release.sh` — the release procedure against a throwaway origin,
+  with its own signing key: the happy path and every refusal that matters. It
+  is why `scripts/release` can be trusted before the first real tag.
 - `dprint check` — formatting.
 - Any code change comes with a test. A bug fix comes with the test that
   reproduces it.
