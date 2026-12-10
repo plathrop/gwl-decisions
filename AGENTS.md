@@ -1,0 +1,96 @@
+# Agents
+
+This repository ships the `decisions` skill — a protocol for decision records,
+plus the checker that keeps a corpus honest — and keeps its own records with it.
+
+Read these three things before changing anything here: this file,
+[`decisions/SKILL.md`](decisions/SKILL.md) (the protocol, which binds you), and
+[`docs/decisions/README.md`](docs/decisions/README.md) (what this repository has
+already decided).
+
+## Layout
+
+| Path              | What it is                                                             |
+| ----------------- | ---------------------------------------------------------------------- |
+| `decisions/`      | The skill. The installed artifact. Nothing else belongs in it.         |
+| `docs/decisions/` | This repository's record corpus, at the path the protocol defaults to. |
+| `tests/`          | The tool's suite, outside the skill so the artifact ships no tests.    |
+| `EVIDENCE.md`     | Measurements and incidents, dated and kept as written.                 |
+| `CHANGELOG.md`    | What each release changed for an adopter.                              |
+
+Two directories are named "decisions" and they are not interchangeable: you
+**install** `decisions/`, and you **read** `docs/decisions/`.
+
+## Where text goes
+
+Decided in [DR-0002](docs/decisions/); apply it as a rule:
+
+- **`decisions/SKILL.md`** — the normative protocol: what an agent must get
+  right when it acts. It states the rule and names the rejected alternative in
+  one line. It does not argue.
+- **`docs/decisions/DR-*.md`** — a decision: what was decided, what lost, and
+  why. The argument lives here.
+- **`EVIDENCE.md`** — what was measured or observed, with method and date.
+  Never what to do about it; that is a record.
+- **`CHANGELOG.md`** — what a release changed *for an adopter*, including the
+  changes a green audit cannot see.
+- **`decisions/references/`** — depth for doing the work: worked examples,
+  format notes. Loaded on demand; never the authority.
+
+When two of these disagree about the protocol, `SKILL.md` wins and the record
+is superseded — never edited to match.
+
+## Authoring the skill
+
+- **No personal facts in `SKILL.md`.** No names, hosts, or personal paths: the
+  skill is published for anyone. Setup values belong in its `README.md` as
+  configuration, never in the protocol as facts.
+- **Stay harness-agnostic.** `SKILL.md` must load and make sense in any agent
+  framework that supports skills. Harness-specific install recipes go in the
+  root `README.md`.
+- **`assets/` is tooling input, not prose.** `assets/template` is copied
+  verbatim by `drs.py new`, which is why it carries no `.md` extension: a
+  markdown formatter rewrites its `{{placeholder}}` substitutions, and `new`
+  would silently stop substituting while the audit stayed green.
+- **Never suppress the formatter to make a record pass** — no
+  `dprint-ignore-file`, no exclusion, no "turn it off for this file". If
+  formatting and validity disagree, the tool is wrong; fix the tool.
+
+## Records
+
+The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
+
+- `drs.py check --strict` passes before a record is merged.
+- `drs.py index` runs in the same commit as the record it describes; a stale
+  index is an error.
+- `reviewers` is filled by the ratifier, in the pull request, before the merge.
+  Leave it empty and let the audit fail — that failure is the reminder.
+- Name the record you are following by id in the commit subject (`DR-0007: …`)
+  when a change implements or cites one.
+- Never rewrite a body to match what was built. Amend or supersede, with the
+  justifying record, in the same change.
+
+## Toolchain
+
+- `mise` provides Python and dprint (`mise exec -- <cmd>` if your shell is not
+  already activated).
+- `python3 -m unittest discover -s tests` — the unit suite.
+- `bash tests/roundtrip.sh` — generates a corpus, formats it with this
+  repository's dprint config, and requires the audit to pass. It is the only
+  place a real formatter meets the tool, so it must keep asserting that the
+  formatter actually rewrote something.
+- `dprint check` — formatting.
+- Any code change comes with a test. A bug fix comes with the test that
+  reproduces it.
+
+## Releases
+
+Tags are `YYYY-MM-DD`, suffixed `a`–`z` for a second release in one day; they
+are annotated, signed, and immutable. Before tagging: set
+`decisions/VERSION` to the tag's date in the release commit, add the
+`CHANGELOG.md` entry, and record the identity hash that `scripts/drs.py
+--version` prints — the release note ends with it. Do not move, delete, or
+re-cut a tag; a release that is wrong is followed by another release.
+
+Git workflow (worktrees, the local fast-forward merge protocol, signing) is
+governed by the user's global agent instructions, not restated here.

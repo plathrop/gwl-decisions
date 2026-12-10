@@ -1,0 +1,34 @@
+# Changelog
+
+What each release changed **for an adopter**. A green audit is not a
+compatibility signal — a release can leave every finding byte-identical and
+still change what the protocol means — so this file names the semantic change,
+not the diff. The identity hash at the end of each entry is what
+`drs.py --version` printed when the release was cut.
+
+## Unreleased
+
+The first release. Adopters of the skill as it stood inside `gwl-agent-skills`
+are the audience, so this section is what changed *relative to that*, not a
+summary of the repository.
+
+- **`--version` now names the release and hashes the normative surface.**
+  It printed a hash of `scripts/drs.py` alone, which under-identified the
+  protocol (the prose moved while the script did not) and over-signalled
+  unrelated edits. Nothing an existing record does changes; a pinned hash does.
+- **`check` prints the same identity** in its summary line, so an adopter's CI
+  log records which rules ran.
+- **The scaffold template is `assets/template`, not `assets/template.md`.**
+  A markdown formatter rewrote its `{{placeholder}}` substitutions, so `new`
+  could stop substituting while the audit stayed green. `new` behaves the same;
+  the file it copies is renamed.
+- **Cross-checkout invocation is gone.** The skill now says to install it and
+  run its tool from inside the repository being edited. Pointing one checkout's
+  `drs.py` at another repository's records was never supported behaviour, and
+  it made "which tool ran?" unanswerable.
+- **The argument behind the rules moved out of the skill's `README.md`** into
+  this repository's records and `EVIDENCE.md`. Nothing about the format
+  changed; the reasoning has a home that the protocol governs.
+
+No format change: corpora that pass `check` under the previous revision pass
+under this one.
