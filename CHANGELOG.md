@@ -37,6 +37,19 @@ summary of the repository.
 - **The argument behind the rules moved out of the skill's `README.md`** into
   this repository's records and `EVIDENCE.md`. Nothing about the format
   changed; the reasoning has a home that the protocol governs.
+- **A record may only refer to what a reader can resolve.** A bare repository
+  name, a tracker id from a ledger the reader cannot open, and an argument from
+  a conversation nobody else witnessed are the same defect as a citation to a
+  record that does not exist: the reader cannot check them. Link a repository
+  unless it is being retired; say which ledger a tracker id belongs to; and if a
+  discussion decided something, record the decision rather than citing the
+  discussion.
+- **Two tests for telling one decision from two.** "Different trigger,
+  different addressee" separates decisions that share material and cite each
+  other; the stand-alone diagnostic — one half meaningless alone, the other
+  valid but incomplete — tells that apart from a single decision cut in half.
+  With it comes the landing rule the first corpus needed: a record cannot cite
+  an id that does not exist yet, and records that cite each other land together.
 
 No format change: corpora that pass `check` under the previous revision pass
 under this one.

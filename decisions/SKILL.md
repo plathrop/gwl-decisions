@@ -100,6 +100,19 @@ things can only be amended or superseded as a unit, which is how records
 end up carrying stale clauses — and when the decision moves, splitting it
 into several successors is the repair (see *Superseding a record*).
 
+**Two decisions that share material are still two decisions.** The test is
+**different trigger, different addressee**: who consults the record, and at what
+moment. "Is this repository bound at all?" is asked by a maintainer, once,
+before anything else exists. "Where does this paragraph go?" is asked by anyone
+writing anything, every time. Two acts, two records — even when each cites the
+other and neither reads well without the other, which is a sequencing constraint
+on landing them (see *References*), not a reason to merge them.
+
+The diagnostic that separates that from one decision cut in half: **if one half
+is meaningless alone and the other is valid but incomplete without it, they are
+two records in sequence.** If neither stands alone, it is one decision, and it
+stays one record.
+
 A **rubric** — a rule for deciding rather than a decision about one case
 — is in scope and deserves a record of its own. A default with a bounded
 exception is one of the most useful records a repository can have, because
@@ -289,13 +302,26 @@ tracker issues that carry the investigation, other records this one
 builds on or replaces, external documentation. Keep it tight; a link and
 five words beats a paragraph.
 
-**An amendment or a supersession always has a reverse edge** —
-`status.by` on the record it changes — and that edge is required, one per
-successor when a record was split. A build-on citation is forward-only: a
-record does not accumulate a list of
-everything that later cited it. Never open an accepted record to add a
-backlink; it records a relation about a different record's decision, not a
-change to this one.
+**Every reference resolves for a reader who was not there.** A bare name is not
+a reference. Name a repository by link, unless it is being retired and the link
+would rot. Say which ledger a tracker id lives in when it is not this
+repository's. And an argument from a conversation the reader cannot open is not
+a reference at all: if it decided something, that is a record; if it did not, it
+was not a rejected alternative — *Do not invent alternatives* already forbids
+inventing one.
+
+**An amendment or a supersession always has a reverse edge** — `status.by` on
+the record it changes — and that edge is required, one per successor when a
+record was split. A build-on citation points backwards in time: the citing
+record is the later one, and a record does not accumulate a list of everything
+that later cited it. Never open an accepted record to add a backlink; it records
+a relation about a different record's decision, not a change to this one.
+
+**A record cannot cite an id that does not exist yet.** A forward citation is a
+citation to evidence the reader cannot check, and the index is what discovery is
+for: name a future question, never a future id. When two records genuinely cite
+each other — which the separation test above permits — they land in the same
+change, as a record and the change that implements it do.
 
 ## Lifecycle
 
