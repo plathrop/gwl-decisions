@@ -462,9 +462,19 @@ library only), which operates on `<repo>/docs/decisions/` by default.
 The canonical tool is the one in the installed skill — invoke it by path from
 inside the repository being edited, and do not vendor a copy: a repo-local fork
 is a second implementation that has to be maintained deliberately, and an
-unversioned one is worse than no tool. If provenance matters, record the tool's
-identity in the adopting record's References; `drs.py --version` prints a hash
-of the script, which is the closest thing a skill has to a release number.
+unversioned one is worse than no tool.
+
+The tool reports two things, and they answer different questions. The
+**release** is what you pin: name it in the adopting record's References, or in
+whatever ref your CI installs from, and upgrade it deliberately. The **identity
+hash** covers the normative surface — this file, the template, and the script —
+and answers what an installed copy cannot answer for itself: which rules am I
+running. `drs.py --version` prints both, on two lines, and `check` prints the
+same identity in its summary, so a CI log records it without anyone remembering
+to ask. Pin the release and not the hash: the hash moves whenever wording in
+this file moves, which is right for "which rules" and wrong for "which revision
+I chose".
+
 Pass `--dir` for a different location. It reads every `.md` file under
 that directory, recursively, and always skips the generated index —
 `README.md` in that directory is a view of the records, never one of them.

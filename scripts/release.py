@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""The release procedure, executable. `mise run release:*` wraps it.
+
+    scripts/release.py prepare <YYYY-MM-DD[a-z]?>   bump VERSION, open a CHANGELOG section
+    scripts/release.py preflight                    everything that must be true before a tag
+    scripts/release.py tag "<headline>"             preflight, then create the annotated tag
+    scripts/release.py push                         verify the tag, then publish it
+    scripts/release.py verify <tag>                 everything a release tag must be
+
+`preflight` is about a tag that does not exist yet. Everything about a tag that
+does exist — annotated, its committed `VERSION` and `CHANGELOG.md`, its place in
+the date sequence, its commit on `main` and signed — is `verify_release`, which
+`push` runs before publishing and `verify` runs afterwards. CI runs `verify`, so
+the detector is the same code as the procedure.
+
+Two things are deliberately not here: editing the CHANGELOG entry (that is
+judgement) and pushing main (that is a merge, which has its own gate).
+
+Python 3.11+, standard library only: the same floor the shipped tool promises,
+because a release is cut on a machine that has that much and no more.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+VERSION = REPO / "decisions" / "VERSION"
+CHANGELOG = REPO / "CHANGELOG.md"
+ALLOWED_SIGNERS = REPO / ".github" / "allowed_signers"
+DRS = REPO / "decisions" / "scripts" / "drs.py"
+
+# A release is a date, with a trailing letter for a second release in one day.
+# Fixed width, so release dates sort correctly as strings. This is the shape;
+# `is_release_date` also requires the date to exist.
+RELEASE_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[a-z]?")
+
+# The heading `prepare` opens, and an adopter may bracket: `## 2026-12-10` or
+# `## [2026-12-10]`. The trailing boundary is what keeps `2026-12-10` from
+# matching a `2026-12-10a` section.
+CHANGELOG_HEADING = r"^## \[?{version}\]?(?:\s|$)"
+
+
+class Refused(Exception):
+    """The procedure will not continue, for a reason it can state."""
+
+
+def try_run(*args: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(args, cwd=REPO, capture_output=True, text=True)
+    except FileNotFoundError:
+        raise Refused(f"{args[0]} is not on PATH; run through mise, or activate it first") from None
+
+
+def run(*args: str) -> str:
+    """Run a command in the repository and return its stripped stdout."""
+    result = try_run(*args)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise Refused(f"{' '.join(args)} failed: {detail}" if detail else f"{' '.join(args)} failed")
+    return result.stdout.strip()
+
+
+def ok(message: str) -> None:
+    print(f"  ok: {message}")
+
+
+def note(message: str) -> None:
+    print(f"release: {message}")
+
+
+# --- pure -----------------------------------------------------------------
+
+
+def is_release_date(value: str) -> bool:
+    """The shape and a real calendar date: `2026-13-45` is neither."""
+    if RELEASE_DATE.fullmatch(value) is None:
+        return False
+    try:
+        datetime.date.fromisoformat(value[:10])
+    except ValueError:
+        return False
+    return True
+
+
+def is_namespaced(tag: str) -> bool:
+    """A tag with a slash names something other than a release, e.g. archive/x."""
+    return "/" in tag
+
+
+def has_changelog_section(text: str, version: str) -> bool:
+    pattern = re.compile(CHANGELOG_HEADING.format(version=re.escape(version)), re.MULTILINE)
+    return pattern.search(text) is not None
+
+
+def is_older(candidate: str, than: str) -> bool:
+    """Release dates order as strings: fixed width, then an optional letter."""
+    return candidate < than
+
+
+# --- what the repository says ---------------------------------------------
+
+
+def version() -> str:
+    """`VERSION` in the working tree: the release being prepared."""
+    return VERSION.read_text(encoding="utf-8").strip()
+
+
+def version_at(ref: str) -> str:
+    """`VERSION` as committed at a ref, which is what a tag is verified against."""
+    result = try_run("git", "show", f"{ref}:decisions/VERSION")
+    if result.returncode != 0:
+        raise Refused(f"{ref} has no decisions/VERSION; that is not a release")
+    return result.stdout.strip()
+
+
+def changelog_at(ref: str) -> str:
+    result = try_run("git", "show", f"{ref}:CHANGELOG.md")
+    if result.returncode != 0:
+        raise Refused(f"{ref} has no CHANGELOG.md; that is not a release")
+    return result.stdout
+
+
+def release_tags() -> list[str]:
+    return [tag for tag in run("git", "tag", "--list").splitlines() if is_release_date(tag)]
+
+
+def newest_release_tag() -> str | None:
+    tags = release_tags()
+    return max(tags) if tags else None
+
+
+def tag_commit(tag: str) -> str:
+    """The commit a tag points at, annotated or not."""
+    return run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}")
+
+
+def is_ancestor(ancestor: str, descendant: str) -> bool:
+    return try_run("git", "merge-base", "--is-ancestor", ancestor, descendant).returncode == 0
+
+
+def preceding_release(commit: str, exclude: str) -> str | None:
+    """The latest release tag that came before `commit` in history.
+
+    History, not dates: a tag can point anywhere and a date can lie, so the
+    question "which release did this one follow?" is answered by ancestry.
+    Tags on the very same commit are skipped, because history does not order two
+    names for one commit — a second release in a day may not add a commit.
+    """
+    candidates = []
+    for tag in release_tags():
+        if tag == exclude:
+            continue
+        reached = tag_commit(tag)
+        if reached != commit and is_ancestor(reached, commit):
+            candidates.append(tag)
+    return max(candidates) if candidates else None
+
+
+def identity() -> str:
+    """The tool's identity, from the two-line `--version` interface."""
+    for line in reversed(run(sys.executable or "python3", str(DRS), "--version").splitlines()):
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "identity":
+            return parts[1]
+    return "unknown"
+
+
+# --- assertions -----------------------------------------------------------
+
+
+def require_clean() -> None:
+    if run("git", "status", "--porcelain"):
+        raise Refused("working tree is dirty; commit before releasing, so the tag is a commit that exists")
+    ok("working tree is clean")
+
+
+def require_on_main() -> None:
+    branch = run("git", "rev-parse", "--abbrev-ref", "HEAD")
+    if branch != "main":
+        raise Refused(f"on '{branch}'; releases are cut from main")
+    ok("on main")
+
+
+def require_tags_current() -> None:
+    """Order against the remote's tags, not a clone that may be days old."""
+    run("git", "fetch", "--quiet", "--tags", "origin")
+
+
+def require_pushed() -> None:
+    """The tag will point at HEAD, so HEAD has to be what main already has.
+
+    A tag does not inherit the branch ruleset and can point at any commit, so
+    this is the assertion that a release came through main.
+    """
+    run("git", "fetch", "--quiet", "origin", "main")
+    head = run("git", "rev-parse", "HEAD")
+    origin = run("git", "rev-parse", "origin/main")
+    if head != origin:
+        raise Refused(
+            "HEAD is not origin/main; push the release commit first, or the tag will point at something nobody has seen"
+        )
+    ok("HEAD is origin/main")
+
+
+def require_signed(rev: str) -> None:
+    result = try_run(
+        "git",
+        "-c",
+        f"gpg.ssh.allowedSignersFile={ALLOWED_SIGNERS}",
+        "verify-commit",
+        rev,
+    )
+    if result.returncode != 0:
+        raise Refused(f"{rev} is not signed by a key in .github/allowed_signers; this is the property the release rests on")
+    ok(f"{rev} is signed by a key in .github/allowed_signers")
+
+
+def require_release_date(value: str, label: str) -> str:
+    if not is_release_date(value):
+        raise Refused(
+            f"{label} is '{value}'; expected YYYY-MM-DD, or YYYY-MM-DDx for a second release in one day"
+        )
+    return value
+
+
+def require_changelog_section(text: str, value: str, label: str) -> None:
+    if not has_changelog_section(text, value):
+        raise Refused(
+            f"{label} has no '## {value}' section; an adopter learns what changed there, and the audit cannot tell them"
+        )
+    ok(f"{label} has a section for {value}")
+
+
+def require_tag_absent(value: str) -> None:
+    if try_run("git", "rev-parse", "-q", "--verify", f"refs/tags/{value}").returncode == 0:
+        raise Refused(f"tag {value} already exists; a release that is wrong is followed by another release, never re-cut")
+    ok(f"tag {value} does not exist yet")
+
+
+def require_not_older_than_the_last_release(value: str) -> None:
+    require_tags_current()
+    newest = newest_release_tag()
+    if newest is None:
+        ok("no earlier release to order against")
+        return
+    if is_older(value, newest):
+        raise Refused(
+            f"{value} is older than {newest}, the last release; the dates order the tags, so a backwards one breaks the sequence"
+        )
+    ok(f"{value} is not older than {newest}")
+
+
+def require_on_main_history(commit: str, tag: str) -> None:
+    run("git", "fetch", "--quiet", "origin", "main")
+    if not is_ancestor(commit, "origin/main"):
+        raise Refused(
+            f"{tag} points at {commit}, which is not an ancestor of origin/main;"
+            " a tag does not inherit the branch ruleset, so this is the property that has to be held"
+        )
+    ok(f"{tag} points at a commit on main")
+
+
+def verify_release(tag: str) -> None:
+    """Everything a release tag must be, read from the tag and not the checkout.
+
+    One function, three callers: `push` runs it before publishing, `verify` runs
+    it on a tag that may already be published, and CI runs `verify`. Reading
+    from the tag is what lets an older release be checked from a checkout that
+    has moved on, and what stops uncommitted metadata satisfying the check.
+
+    The tags are refreshed first: the ordering check is only as good as the tags
+    it can see, and a clone that has not fetched since the last release would
+    otherwise be free to publish a back-dated one. `verify` already needs the
+    remote for the ancestry check, so this adds no new dependency.
+    """
+    require_tags_current()
+    if try_run("git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}").returncode != 0:
+        raise Refused(f"no tag {tag} in this repository; verify checks a tag that exists")
+    if run("git", "cat-file", "-t", tag) != "tag":
+        raise Refused(f"{tag} is not an annotated tag; a release is annotated, so the pin carries a message and a tagger")
+    ok(f"{tag} is an annotated tag")
+
+    committed = version_at(tag)
+    if committed != tag:
+        raise Refused(f"{tag} carries decisions/VERSION '{committed}'; a release's VERSION matches its tag")
+    ok("VERSION matches the tag")
+
+    require_changelog_section(changelog_at(tag), tag, f"{tag}:CHANGELOG.md")
+
+    commit = tag_commit(tag)
+    earlier = preceding_release(commit, exclude=tag)
+    if earlier is not None:
+        if not is_older(earlier, tag):
+            raise Refused(
+                f"{tag} is not later than {earlier}, the release before it; the dates order the tags, so a backwards one breaks the sequence"
+            )
+        ok(f"{tag} is later than {earlier}, the release before it")
+    else:
+        ok("no earlier release in history to order against")
+
+    require_on_main_history(commit, tag)
+    require_signed(commit)
+
+
+# --- subcommands ----------------------------------------------------------
+
+
+def cmd_prepare(date: str) -> int:
+    require_release_date(date, "the release date")
+    require_clean()
+    require_on_main()
+    require_tag_absent(date)
+    require_not_older_than_the_last_release(date)
+
+    # Nothing is written until everything that can refuse has refused, so a
+    # refusal cannot leave a half-prepared release behind.
+    text = CHANGELOG.read_text(encoding="utf-8")
+    opens_section = not has_changelog_section(text, date)
+    if opens_section and "## Unreleased\n" not in text:
+        raise Refused("CHANGELOG.md has no '## Unreleased' heading to open a section above")
+
+    VERSION.write_text(f"{date}\n", encoding="utf-8")
+    if opens_section:
+        CHANGELOG.write_text(text.replace("## Unreleased\n", f"## {date}\n\n## Unreleased\n", 1), encoding="utf-8")
+        ok(f"opened a section for {date} in CHANGELOG.md")
+
+    run("dprint", "fmt")
+
+    note(f"{date} prepared")
+    print(run(sys.executable or "python3", str(DRS), "--version"))
+    print(
+        f"""
+Next, in order:
+
+  1. write the CHANGELOG entry for {date}, ending with the identity above;
+  2. commit and land it on main;
+  3. mise run release:tag "<one-line headline>";
+  4. mise run release:push.
+"""
+    )
+    return 0
+
+
+def cmd_preflight() -> int:
+    require_clean()
+    require_on_main()
+    require_pushed()
+    value = require_release_date(version(), "decisions/VERSION")
+    require_not_older_than_the_last_release(value)
+    require_changelog_section(CHANGELOG.read_text(encoding="utf-8"), value, "CHANGELOG.md")
+    require_signed("HEAD")
+    require_tag_absent(value)
+    note(f"{value} is ready to tag ({identity()})")
+    return 0
+
+
+def cmd_tag(headline: str) -> int:
+    if not headline.strip():
+        raise Refused("the tag message is the release note's headline, so it cannot be empty")
+    cmd_preflight()
+    value = version()
+    run("git", "tag", "-a", value, "-m", headline)
+    note(f"tagged {value}")
+    print("  next: mise run release:push")
+    return 0
+
+
+def cmd_push() -> int:
+    require_on_main()
+    # The release being published is the one HEAD carries, not whatever the
+    # working tree has been edited to say since.
+    value = require_release_date(version_at("HEAD"), "decisions/VERSION at HEAD")
+    if try_run("git", "rev-parse", "-q", "--verify", f"refs/tags/{value}").returncode != 0:
+        raise Refused(f'no local tag {value}; run: mise run release:tag "<headline>"')
+
+    verify_release(value)
+
+    local = run("git", "rev-parse", f"refs/tags/{value}")
+    run("git", "push", "--quiet", "origin", f"refs/tags/{value}")
+    remote = run("git", "ls-remote", "--tags", "origin", f"refs/tags/{value}").split("\t")
+    remote_oid = remote[0] if remote else ""
+    if remote_oid != local:
+        raise Refused(
+            f"origin has {remote_oid or 'nothing'} at {value}, not {local}; check the remote before trusting this release"
+        )
+    note(f"{value} is published")
+    print(f"  identity: {identity()}")
+    return 0
+
+
+def cmd_verify(tag: str) -> int:
+    if is_namespaced(tag):
+        note(f"{tag} is not a release tag; nothing to verify")
+        return 0
+    if not is_release_date(tag):
+        raise Refused(
+            f"'{tag}' is a flat tag that is not a release date; releases are YYYY-MM-DD,"
+            " and any other tag belongs under a prefix such as archive/"
+        )
+    verify_release(tag)
+    note(f"{tag} verified ({identity()})")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="release.py",
+        description="The release procedure. `mise run release:*` wraps it.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    prepare = commands.add_parser("prepare", help="bump VERSION and open a CHANGELOG section")
+    prepare.add_argument("date", help="the release date: YYYY-MM-DD, or YYYY-MM-DDx for a second in one day")
+    prepare.set_defaults(func=lambda args: cmd_prepare(args.date))
+
+    preflight = commands.add_parser("preflight", help="everything that must be true before a tag exists")
+    preflight.set_defaults(func=lambda args: cmd_preflight())
+
+    tag = commands.add_parser("tag", help="preflight, then create the annotated tag")
+    tag.add_argument("headline", help="the release note's headline, which becomes the tag message")
+    tag.set_defaults(func=lambda args: cmd_tag(args.headline))
+
+    push = commands.add_parser("push", help="verify the tag, then publish it")
+    push.set_defaults(func=lambda args: cmd_push())
+
+    verify = commands.add_parser("verify", help="everything a release tag must be")
+    verify.add_argument("tag", help="the tag to verify, e.g. 2026-12-10")
+    verify.set_defaults(func=lambda args: cmd_verify(args.tag))
+
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except Refused as exc:
+        print(f"release: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

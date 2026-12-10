@@ -17,6 +17,48 @@ this file holds what a record cites rather than restates.
 - **Records cite entries; they do not copy their numbers.** A copied
   measurement drifts from the one that can be checked.
 
+## Since the split
+
+### 2026-12-10 — which rulesets this repository carries
+
+Method: `gh api repos/plathrop/gwl-decisions/rulesets`, then the individual
+ruleset endpoint for each result, against the repository as it stood on
+2026-12-10; `git ls-remote --tags origin` for the tag question.
+
+Result: one ruleset, `main protection`, target `branch`, enforcement `active`,
+no bypass actors, with four rules — `deletion`, `non_fast_forward`,
+`required_signatures`, `required_linear_history`. **No ruleset targets tags**,
+and `origin` carries no tags at all.
+
+Not measured, and not the same question: whether `required_signatures` actually
+refuses an unsigned commit pushed to `main` (the API reports the rule, not its
+effect), and what a `required_signatures` rule means on a tag ref, where the ref
+points at an annotated tag object rather than at the commit.
+
+### 2026-12-10 — what a tag ruleset actually does
+
+Method: temporary rulesets on this repository, `target: tag`,
+`conditions.ref_name` `include: ["~ALL"]`, `exclude: []`, no bypass actors,
+applied one at a time; tags were created, moved and deleted with `git push
+--force` against `origin`. Every ruleset and tag was removed afterwards and the
+ruleset list confirmed to be back to `main protection`, with no tags.
+
+- `deletion` — a tag delete is refused: `push declined due to repository rule
+  violations`.
+- `non_fast_forward` — moving a tag to an **earlier, non-descendant** commit is
+  refused; moving it **forward to a descendant** is accepted; replacing the tag
+  object at the same commit, which rewrites the tag message, is accepted.
+- `update` — **any** update to an existing tag is refused, including the
+  fast-forward move `non_fast_forward` allowed, while creating a new tag is
+  still accepted.
+- `required_signatures` — accepted by the API on a tag target, and nothing was
+  observed to be enforced: an unsigned annotated tag pushed successfully on a
+  signed commit and on an unsigned one.
+
+What the record needs — deletion refused, and updates refused — is delivered by
+`deletion` and `update`. `non_fast_forward` alone refuses only non-descendant
+moves, so a tag can still be moved forward under it.
+
 ## Before this repository kept records
 
 Everything below this line was written for the `decisions` skill while it lived

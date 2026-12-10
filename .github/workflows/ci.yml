@@ -3,7 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*"]
+    # Every flat tag, and nothing namespaced: `archive/<branch>` tags are
+    # annotations, not releases. This is the one place the tag vocabulary is
+    # restated outside scripts/release.py, so it is kept as loose as it can be
+    # — the shape check lives in `verify`, not here.
+    tags: ["*"]
   pull_request:
 
 permissions:
@@ -21,6 +25,9 @@ jobs:
       # The formatter and the tool against each other, which no unit test can
       # do: generate a corpus, format it, then require the audit to pass.
       - run: bash tests/roundtrip.sh
+      # The release procedure against a throwaway origin: it generates its own
+      # signing key, so it needs nothing from the environment but the tools.
+      - run: bash tests/release.sh
 
   test:
     runs-on: ubuntu-latest
@@ -51,9 +58,15 @@ jobs:
       - run: python3 decisions/scripts/drs.py check --strict
 
   release:
-    # A release is a tag. These are the things that must agree at the moment a
-    # tag exists: VERSION, the tag, and a changelog entry. It is a check, not
-    # a build -- the artifact is the file tree at the tag (DR-0004).
+    # A release is a tag, and these are the properties a tag must have: VERSION,
+    # the CHANGELOG entry, an annotated tag, and a signed commit that came
+    # through main. It is a check, not a build -- the artifact is the file tree
+    # at the tag (DR-0004).
+    #
+    # Every assertion below is `verify`, in scripts/release.py, which is the same
+    # code `mise run release:preflight` runs before the tag is pushed. The
+    # detector must not be a second implementation of what it detects: that is
+    # how it drifts, and a tag cannot be corrected once it is published.
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -63,33 +76,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.15"
-      - name: VERSION matches the tag
-        run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          version="$(tr -d '[:space:]' < decisions/VERSION)"
-          if [ "$version" != "$tag" ]; then
-            echo "decisions/VERSION is '$version' but the tag is '$tag'" >&2
-            exit 1
-          fi
-      - name: VERSION changed since the previous release
-        run: |
-          set -euo pipefail
-          previous="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || echo none)"
-          if [ "$previous" = none ]; then
-            echo "first release"; exit 0
-          fi
-          was="$(git show "$previous:decisions/VERSION" | tr -d '[:space:]')"
-          if [ "$was" = "$(tr -d '[:space:]' < decisions/VERSION)" ]; then
-            echo "VERSION did not change since $previous" >&2
-            exit 1
-          fi
-      - name: CHANGELOG has an entry for the tag
-        run: |
-          set -euo pipefail
-          grep -qE "^## \[?${GITHUB_REF_NAME}\]?([[:space:]]|\$)" CHANGELOG.md || {
-            echo "no '## ${GITHUB_REF_NAME}' heading in CHANGELOG.md" >&2
-            exit 1
-          }
+      - run: python3 scripts/release.py verify "$GITHUB_REF_NAME"
       - name: print the identity this release was cut at
         run: python3 decisions/scripts/drs.py --version

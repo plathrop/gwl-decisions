@@ -1,7 +1,62 @@
 [tools]
 # Pinned to the minor, not the patch: a security release should not need a
 # commit here. dprint is pinned exactly because formatting must be
-# reproducible; the interpreter only has to be new enough. CI also tests the
-# floor the tool promises (3.11), which this pin does not describe.
+# reproducible; the interpreter only has to be new enough. Both Python
+# programs here — `decisions/scripts/drs.py` and `scripts/release.py` — promise
+# 3.11, which this pin does not describe, so CI runs the suite on 3.11 too.
 python = "3.15"
 dprint = "0.64.3"
+
+[tasks.test]
+description = "The unit suite"
+run = "python3 -m unittest discover -s tests"
+
+[tasks."test:roundtrip"]
+description = "Generate a corpus, format it, require the audit to pass"
+run = "bash tests/roundtrip.sh"
+
+[tasks."test:release"]
+description = "The release procedure against a throwaway origin"
+run = "bash tests/release.sh"
+
+[tasks.corpus]
+description = "This repository's own records (dogfood, not compatibility)"
+run = "python3 decisions/scripts/drs.py check --strict"
+
+[tasks.fmt]
+description = "Format"
+run = "dprint fmt"
+
+[tasks."fmt:check"]
+description = "Check formatting without writing"
+run = "dprint check"
+
+[tasks.check]
+description = "Everything CI runs, before CI runs it"
+depends = ["fmt:check", "test", "test:roundtrip", "test:release", "corpus"]
+
+# A release is four acts with different preconditions, so it is four tasks:
+# bump and write the entry, check the commit it will be cut from, tag that
+# commit, publish the tag. `verify` is the fifth entry point and the one CI
+# calls: the same assertions, applied to a tag that already exists, so the
+# detector cannot drift from what the procedure enforces. Each refuses rather
+# than guesses; scripts/release.py holds the assertions.
+[tasks."release:prepare"]
+description = "Bump VERSION and open a CHANGELOG section (argument: the release date)"
+run = "python3 scripts/release.py prepare"
+
+[tasks."release:preflight"]
+description = "Everything that must be true before a tag exists"
+run = "python3 scripts/release.py preflight"
+
+[tasks."release:tag"]
+description = "Preflight, then create the annotated tag (argument: the release headline)"
+run = "python3 scripts/release.py tag"
+
+[tasks."release:push"]
+description = "Push the tag and confirm what landed"
+run = "python3 scripts/release.py push"
+
+[tasks."release:verify"]
+description = "Everything that must be true of a tag that exists (argument: the tag)"
+run = "python3 scripts/release.py verify"

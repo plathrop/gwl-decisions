@@ -26,6 +26,14 @@ summary of the repository.
   run its tool from inside the repository being edited. Pointing one checkout's
   `drs.py` at another repository's records was never supported behaviour, and
   it made "which tool ran?" unanswerable.
+- **The protocol now says what to pin.** Pin the release; the identity hash is
+  for recognising an installed copy, not for pinning. A `drs.py` hash already
+  recorded in an adopter's References stays as it is — it is evidence of what
+  ran — and the release is what goes in new ones.
+- **A release publishes the tag and nothing else.** No release object, no
+  packaged artifact, no installer, so a pin is a git ref and upgrading is
+  fetching a different one. A forge's per-tag archive is the forge's; whether
+  anything more is needed is distribution, and is not decided here.
 - **The argument behind the rules moved out of the skill's `README.md`** into
   this repository's records and `EVIDENCE.md`. Nothing about the format
   changed; the reasoning has a home that the protocol governs.

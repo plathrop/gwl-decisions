@@ -15,6 +15,7 @@ already decided).
 | `decisions/`      | The skill. The installed artifact. Nothing else belongs in it.         |
 | `docs/decisions/` | This repository's record corpus, at the path the protocol defaults to. |
 | `tests/`          | The tool's suite, outside the skill so the artifact ships no tests.    |
+| `scripts/`        | Repository tooling: the release procedure (`mise run release:*`).      |
 | `EVIDENCE.md`     | Measurements and incidents, dated and kept as written.                 |
 | `CHANGELOG.md`    | What each release changed for an adopter.                              |
 
@@ -62,7 +63,9 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
 
 - `drs.py check --strict` passes before a record is merged.
 - `drs.py index` runs in the same commit as the record it describes; a stale
-  index is an error.
+  index is an error. Regenerate *before* formatting, then run `dprint fmt`:
+  `index` writes its own table padding, and `check` compares the index by
+  content, so the formatter's padding is not staleness.
 - `reviewers` is filled by the ratifier, in the pull request, before the merge.
   Leave it empty and let the audit fail — that failure is the reminder.
 - Name the record you are following by id in the commit subject (`DR-0007: …`)
@@ -79,6 +82,9 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
   repository's dprint config, and requires the audit to pass. It is the only
   place a real formatter meets the tool, so it must keep asserting that the
   formatter actually rewrote something.
+- `bash tests/release.sh` — the release procedure against a throwaway origin,
+  with its own signing key: the happy path and every refusal that matters. It
+  is why `scripts/release.py` can be trusted before the first real tag.
 - `dprint check` — formatting.
 - Any code change comes with a test. A bug fix comes with the test that
   reproduces it.
@@ -86,11 +92,34 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
 ## Releases
 
 Tags are `YYYY-MM-DD`, suffixed `a`–`z` for a second release in one day; they
-are annotated, signed, and immutable. Before tagging: set
-`decisions/VERSION` to the tag's date in the release commit, add the
-`CHANGELOG.md` entry, and record the identity hash that `scripts/drs.py
---version` prints — the release note ends with it. Do not move, delete, or
-re-cut a tag; a release that is wrong is followed by another release.
+are annotated and immutable, and the commit they point at must be signed and on
+`main` (DR-0004). A tag object is not signed; the commit is, and the ref is
+frozen.
+
+The procedure is executable, and it refuses rather than guesses:
+
+```bash
+mise run release:prepare 2026-12-10     # bumps VERSION, opens a CHANGELOG section
+#   ... write the entry (it ends with the identity hash), commit, land on main
+mise run release:preflight              # everything that must be true before a tag
+mise run release:tag "the headline"     # annotated tag, message = the headline
+mise run release:push                   # push, then confirm what origin has
+```
+
+`release:preflight` is the one that matters and it will tell you why it failed:
+clean tree, on `main`, `HEAD` equal to `origin/main`, a `VERSION` shaped like a
+release date and not older than the last one, a `CHANGELOG.md` section for it, a
+signed `HEAD` against `.github/allowed_signers`, and no existing tag.
+Verification happens *before* the tag is pushed because a pushed tag can no
+longer be corrected — not pushed and then checked. Do not move or re-cut a
+pushed tag either; a release that is wrong is followed by another release.
+
+The tag-level assertions live in one function: `release:push` runs it before
+publishing, `release:verify <tag>` runs it on a tag that exists, and CI's release
+job runs exactly that rather than restating it, so the detector cannot drift from
+the procedure. `scripts/release.py` holds both; it is Python because the
+procedure is argument validation and string shapes around git, and the pure
+parts are unit-tested in `tests/test_release.py`.
 
 Git workflow (worktrees, the local fast-forward merge protocol, signing) is
 governed by the user's global agent instructions, not restated here.
