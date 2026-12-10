@@ -111,8 +111,8 @@ normative surface.**
   construction — the weaker thing by this repository's own standard. Measured on
   2026-12-10, the repository carries one ruleset, on `main`; nothing targets
   tags, so a tag can be deleted or moved by anyone who can push one
-  (`EVIDENCE.md`). Applying it is the remaining step (`DRS-wtmjx7`) and belongs
-  before the first tag, not with it.
+  (`EVIDENCE.md`). Applying `deletion` + `update` is the remaining act
+  (`DRS-wtmjx7`) and belongs before the first tag, not with it.
 - The assertions sit in the procedure, in one function: the release job runs it
   on a published tag rather than restating it, and `push` runs the same function
   before publishing, so a tag that fails verification is never published in the
@@ -123,13 +123,12 @@ normative surface.**
 - A tag object's message is unattested. Immutability freezes it and it says no
   more than the changelog, so nothing should be read into it beyond "this is
   what was cut" — but nobody signed it.
-- The commit half leans on a property this decision cannot check by itself:
-  that a commit on `main` is signed *because the branch ruleset refuses
-  anything else*. The release check verifies the commit's signature directly, so
-  the two agree independently. Whether the rule really refuses an unsigned push
-  is still unmeasured, and it cannot be measured here: the failure mode is an
-  unsigned commit landing on `main`, which no rule could then remove. It needs a
-  throwaway repository (`DRS-wtmjx7`).
+- The commit half leans on a property this decision cannot check by itself: that
+  a commit on `main` is signed *because the branch ruleset refuses anything
+  else*. It was measured on 2026-12-10 in a throwaway repository carrying the
+  same ruleset: an unsigned push is refused, a signed one accepted, a rewind
+  refused, and a merge commit refused (`EVIDENCE.md`). The release check verifies
+  the commit's signature directly anyway, so the two agree independently.
 - The identity hash will still change for wording edits to `SKILL.md`. That is
   correct for "which rules am I running" and wrong for "which release am I
   running", and the two lines exist precisely so neither has to be the other.

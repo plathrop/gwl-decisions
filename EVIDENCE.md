@@ -59,6 +59,27 @@ What the record needs — deletion refused, and updates refused — is delivered
 `deletion` and `update`. `non_fast_forward` alone refuses only non-descendant
 moves, so a tag can still be moved forward under it.
 
+### 2026-12-10 — what the branch ruleset actually does
+
+Method: a throwaway private repository, `gwl-decisions-ruleset-probe`, carrying a
+ruleset replicating this repository's `main protection` exactly — target
+`branch`, `conditions.ref_name` `include: ["~DEFAULT_BRANCH"]`, `exclude: []`,
+no bypass actors, rules `deletion`, `non_fast_forward`, `required_signatures`,
+`required_linear_history`. Commits were made with SSH signing configured and
+pushed to `main`; every operation was checked against `git ls-remote`.
+
+- An **unsigned** commit pushed to `main` is refused: `GH013: Repository rule
+  violations found for refs/heads/main`.
+- A **signed** commit is accepted, so the rule is not refusing pushes wholesale.
+- A **rewind** of `main` to an earlier commit is refused, same `GH013`.
+- A **merge commit** with two parents, both signed, is refused, same `GH013`:
+  that is `required_linear_history`.
+- Deleting `main` is refused, but the message is `refusing to delete the current
+  branch`, and it is refused identically with **no ruleset applied at all**. That
+  is GitHub's own default-branch protection, so this experiment does not
+  attribute it to the `deletion` rule; on a branch ruleset targeting the default
+  branch, the rule adds nothing, and on a tag ruleset it is the rule that matters.
+
 ## Before this repository kept records
 
 Everything below this line was written for the `decisions` skill while it lived
