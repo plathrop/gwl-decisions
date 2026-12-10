@@ -4,7 +4,7 @@ title: "Where the reasoning lives"
 summary: "SKILL.md states rules, records carry the argument, EVIDENCE.md carries measurements, CHANGELOG.md carries release deltas."
 date: "2026-12-10"
 authors: ["deepseek-v4.1-flash"]
-reviewers: []
+reviewers: ["Grey Lathrop"]
 status:
   state: "Accepted"
 supersedes: []
