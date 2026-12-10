@@ -63,6 +63,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.15"
+      - name: verify the tag signature
+        # Not a gate: by the time this runs the tag is already pushed, and the
+        # ruleset will not let it be corrected. It is the detector for a
+        # release procedure that skipped `git verify-tag` locally, which is
+        # where the check belongs (DR-0004).
+        run: |
+          set -euo pipefail
+          git config gpg.ssh.allowedSignersFile "$PWD/.github/allowed_signers"
+          git verify-tag --raw "${GITHUB_REF_NAME}"
       - name: VERSION matches the tag
         run: |
           set -euo pipefail

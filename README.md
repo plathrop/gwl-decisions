@@ -66,8 +66,12 @@ hash of its normative surface. See [Releases](#releases).
 ## Releases
 
 Tags are dates — `2026-12-10`, with a trailing letter for a second release in
-one day (`2026-12-10a`) — and they are annotated, signed, and immutable: a tag
-never moves, and the repository enforces that rather than promising it.
+one day (`2026-12-10a`) — and they are annotated, signed, and immutable. A tag
+never moves, and a tag ruleset enforces that rather than promising it. The
+signature is checked with `git verify-tag` against
+[`.github/allowed_signers`](.github/allowed_signers), so anyone can verify it
+without the forge; it is checked before the tag is pushed, because a pushed tag
+is immutable and a mistake in one cannot be fixed.
 
 Adopters pin the **tag**. The identity hash exists for the other direction: an
 installed copy cannot know which tag it was cloned from, so `--version` and the

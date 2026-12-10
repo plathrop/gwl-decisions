@@ -86,11 +86,20 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
 ## Releases
 
 Tags are `YYYY-MM-DD`, suffixed `a`–`z` for a second release in one day; they
-are annotated, signed, and immutable. Before tagging: set
-`decisions/VERSION` to the tag's date in the release commit, add the
-`CHANGELOG.md` entry, and record the identity hash that `scripts/drs.py
---version` prints — the release note ends with it. Do not move, delete, or
-re-cut a tag; a release that is wrong is followed by another release.
+are annotated, signed, and immutable. The order matters, because a pushed tag
+can no longer be corrected:
+
+1. set `decisions/VERSION` to the release date, in the release commit;
+2. add the `CHANGELOG.md` entry, ending with the identity hash
+   `scripts/drs.py --version` prints;
+3. `git tag -s -m "<release headline>" <date>` — annotated and signed, with the
+   headline in the message;
+4. `git verify-tag <date>`, which checks against `.github/allowed_signers`;
+5. push the tag.
+
+A tag that fails verification is deleted locally and never pushed — not pushed
+and then deleted, because the ruleset will refuse. Do not move or re-cut a
+pushed tag either; a release that is wrong is followed by another release.
 
 Git workflow (worktrees, the local fast-forward merge protocol, signing) is
 governed by the user's global agent instructions, not restated here.

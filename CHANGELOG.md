@@ -26,6 +26,10 @@ summary of the repository.
   run its tool from inside the repository being edited. Pointing one checkout's
   `drs.py` at another repository's records was never supported behaviour, and
   it made "which tool ran?" unanswerable.
+- **The protocol now says what to pin.** Pin the release; the identity hash is
+  for recognising an installed copy, not for pinning. A `drs.py` hash already
+  recorded in an adopter's References stays as it is — it is evidence of what
+  ran — and the release is what goes in new ones.
 - **The argument behind the rules moved out of the skill's `README.md`** into
   this repository's records and `EVIDENCE.md`. Nothing about the format
   changed; the reasoning has a home that the protocol governs.

@@ -1,0 +1,4 @@
+# Principals whose SSH signature verifies a commit or a tag in this repository.
+# Format: <principal>[,<principal>...] <keytype> <key>; git uses the tagger (or
+# committer) email as the principal. Add a line per signing identity.
+grey@ember.st ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdduNNUOb/3v/POojWHLSeRKlQd1NU58vQ+L4/pmdmG
