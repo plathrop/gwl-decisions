@@ -4,7 +4,7 @@ title: "Our own records are never validation input"
 summary: "Compatibility evidence comes from frozen fixtures; if a record here is useful as test data, copy it and freeze the copy."
 date: "2026-12-10"
 authors: ["deepseek-v4.1-flash"]
-reviewers: []
+reviewers: ["Grey Lathrop"]
 status:
   state: "Accepted"
 supersedes: []
