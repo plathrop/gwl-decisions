@@ -59,7 +59,11 @@ tool reports the release and a hash of its normative surface.**
    signing the tag adds ceremony without adding a property. The procedure
    asserts both before the tag is pushed — `git verify-commit` against the
    committed `allowed_signers`, and `git merge-base --is-ancestor` against
-   `main` — because a published tag can no longer be corrected.
+   `main` — because a published tag can no longer be corrected. The tag ruleset
+   keeps its signing rule as a second layer, and what that rule actually checks
+   is measured rather than assumed (`DRS-wtmjx7`): a rule that looks like
+   protection and is not is worse than no rule, so it stays only if it is
+   something.
 5. The annotated tag message carries the release note's headline, so `git tag
    -n` is a table of contents.
 
