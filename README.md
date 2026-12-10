@@ -96,7 +96,7 @@ The protocol binds this repository as well as its adopters: `docs/decisions/`
 holds the decisions, [`EVIDENCE.md`](EVIDENCE.md) holds the evidence they cite,
 and `CHANGELOG.md` holds what each release changed. The boundary between those
 three, and between them and the normative `SKILL.md`, is itself a record
-([DR-0002](docs/decisions/)).
+([DR-0002](docs/decisions/0002-where-the-reasoning-lives.md)).
 
 ## License
 
