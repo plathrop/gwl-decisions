@@ -39,8 +39,8 @@ normative surface.**
 
 ### Releases
 
-1. Tags are dates: `YYYY-MM-DD`, with a trailing letter `a`–`z` for a second
-   release in the same day. No `v` prefix, and no semantic version. The tag
+1. Tags are dates: `YYYY-MM-DD`, with a trailing letter `a`–`z` for additional
+   releases in the same day. No `v` prefix, and no semantic version. The tag
    names a revision; `CHANGELOG.md` carries what it means. A number is a proxy
    for the tag, the changelog, and a compatibility corpus, and it can be bumped
    with none of the three true.
