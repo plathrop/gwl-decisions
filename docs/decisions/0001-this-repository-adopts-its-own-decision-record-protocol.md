@@ -4,7 +4,7 @@ title: "This repository adopts its own decision record protocol"
 summary: "The protocol binds this repository's maintainers, not only its adopters, including changes that land after this record."
 date: "2026-12-10"
 authors: ["deepseek-v4.1-flash"]
-reviewers: []
+reviewers: ["Grey Lathrop"]
 status:
   state: "Accepted"
 supersedes: []
@@ -92,8 +92,11 @@ adopter who loads `SKILL.md` — and wrong about why records exist, which is tha
 they are addressed to whoever comes next, not only to the person installing the
 skill. The argument was also about that repository: this one has adopters whose
 corpora depend on the format and who need to cite the reasoning behind a rule —
-flint's `DR-0007` and `DR-0010`, gwl-systems' `DR-0019` — and a format under
-active change, which is exactly when someone needs to know why a clause moved.
+flint's [`DR-0007`](https://github.com/plathrop/flint/blob/main/docs/decisions/0007-decision-record-protocol-adoption.md) and
+[`DR-0010`](https://github.com/plathrop/flint/blob/main/docs/decisions/0010-draft-has-one-meaning.md),
+gwl-systems' [`DR-0019`](https://github.com/plathrop/gwl-systems/blob/main/docs/decisions/0019-decision-record-protocol-adoption.md)
+— and a format under active change, which is exactly when someone needs to know
+why a clause moved.
 The decisive one is the first: a rationale that exists only in a document the
 protocol does not govern cannot be cited by the people the rules bind. The
 monorepo also had no better home: its evidence log was append-only prose with no
@@ -135,5 +138,7 @@ never made.
 - [`EVIDENCE.md`](../../EVIDENCE.md) — the pre-split narrative this record
   supersedes as the home of reasoning.
 - `DRS-umlcjc` — the tracker epic that carries the first release.
-- flint `DR-0007` and gwl-systems `DR-0019` — adopters whose records need to
-  cite this repository.
+- flint's [`DR-0007`](https://github.com/plathrop/flint/blob/main/docs/decisions/0007-decision-record-protocol-adoption.md)
+  and [`DR-0010`](https://github.com/plathrop/flint/blob/main/docs/decisions/0010-draft-has-one-meaning.md),
+  gwl-systems' [`DR-0019`](https://github.com/plathrop/gwl-systems/blob/main/docs/decisions/0019-decision-record-protocol-adoption.md)
+  — adopters whose records need to cite this repository.

@@ -24,7 +24,8 @@ argument had.
 
 Now that records exist (`DR-0001`) there are two homes for the same
 explanation, which is the failure mode this protocol warns about in a
-different guise: flint ended up with two authorities for its record format
+different guise: [flint](https://github.com/plathrop/flint) ended up with two
+authorities for its record format
 after adopting it, and the repair there was the same one needed here — say
 which artifact is authoritative and let the other one stop growing.
 
@@ -75,11 +76,12 @@ repository kept records, not a second opinion, and not to be updated.
 - The corpus takes on the job the README used to do badly, and it can only do
   it if records are written for the rules that move — an empty corpus with a
   good `EVIDENCE.md` is the failure this record is meant to prevent.
-- `SKILL.md` gets shorter over time, not longer, which is a change in this
+- `SKILL.md` carries fewer arguments and more rules, which is a change in this
   document's own history: it currently carries rationale that this record
-  reclassifies. Moving that text is follow-up work, not a consequence of
-  ratifying this record, and the one-line-alternative rule is the standard it
-  moves toward.
+  reclassifies. That does not make the file shorter in the long run — the
+  protocol grows, and rules are what it should grow by — and moving the argument
+  that is there now is follow-up work, not a consequence of ratifying this
+  record. The one-line-alternative rule is the standard it moves toward.
 - Two documents now describe the protocol to humans — `SKILL.md` and its
   `README.md` — and the split between them is by audience, not by subject:
   the protocol versus the skill as an artifact. That boundary was not decided
