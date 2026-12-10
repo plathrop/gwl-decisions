@@ -77,8 +77,10 @@ through `main`. So a release requires that **the tagged commit came through
 [`.github/allowed_signers`](.github/allowed_signers) and it is an ancestor of
 `main`. The procedure asserts both before the tag is pushed — the only moment a
 mistake can still be fixed — and the release job asserts the same things
-afterwards, by running the same code. Tag objects themselves are not signed; the
-commit is, and the pin is frozen.
+afterwards, by running the same code. Tag objects are signed as well, as a
+practice rather than a requirement: the release rests on the commit signature and
+the frozen ref, and the tag signature is what a forge shows as verified.
+`release:verify` reports a missing one and does not refuse it.
 
 A release publishes **the tag and nothing else**: no release object, no packaged
 artifact, no installer. A forge that offers an archive per tag offers it; this

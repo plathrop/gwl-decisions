@@ -125,6 +125,19 @@ release tag "an end-to-end test" >/dev/null
     fail "the tag is not annotated"
 ok "tag created an annotated tag"
 
+git -c "gpg.ssh.allowedSignersFile=$PWD/.github/allowed_signers" verify-tag "$first" >/dev/null ||
+    fail "the tag is not signed; the procedure signs release tags"
+ok "the tag is signed"
+
+# Output captured rather than piped into `grep -q`: the early exit closes the
+# pipe and `pipefail` then reports the writer's SIGPIPE, not the match.
+verify_out="$(release verify "$first" 2>&1)"
+case "$verify_out" in
+*"ok: $first is signed"*) ;;
+*) fail "verify did not report the tag signature" ;;
+esac
+ok "verify reports the tag as signed"
+
 release verify "$first" >/dev/null
 ok "verify accepts the tag it just made"
 
@@ -180,6 +193,14 @@ git push -q origin main
 expect_refusal "an unsigned release commit" release preflight
 
 git tag -a "$unsigned" -m "an unsigned release, tagged by hand"
+# A tag signature is reported, not required: DR-0004 makes the commit the signed
+# thing. The procedure signs tags, so an unsigned one is worth saying out loud.
+unsigned_out="$(release verify "$unsigned" 2>&1 || true)"
+case "$unsigned_out" in
+*"is unsigned; permitted"*) ;;
+*) fail "verify did not report the unsigned tag" ;;
+esac
+ok "an unsigned tag is reported, not refused"
 expect_refusal "verify on a release that skipped the procedure" release verify "$unsigned"
 expect_refusal "push of a release that skipped the procedure" release push
 

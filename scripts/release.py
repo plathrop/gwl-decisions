@@ -307,6 +307,15 @@ def verify_release(tag: str) -> None:
         raise Refused(f"{tag} is not an annotated tag; a release is annotated, so the pin carries a message and a tagger")
     ok(f"{tag} is an annotated tag")
 
+    signature = try_run("git", "-c", f"gpg.ssh.allowedSignersFile={ALLOWED_SIGNERS}", "verify-tag", tag)
+    if signature.returncode == 0:
+        ok(f"{tag} is signed")
+    else:
+        # Not a failure: DR-0004 makes the commit the signed thing and a tag
+        # signature optional. This repository signs its tags anyway, so an
+        # unsigned one is worth saying out loud.
+        note(f"{tag} is unsigned; permitted, but this repository signs its release tags")
+
     committed = version_at(tag)
     if committed != tag:
         raise Refused(f"{tag} carries decisions/VERSION '{committed}'; a release's VERSION matches its tag")
@@ -386,7 +395,11 @@ def cmd_tag(headline: str) -> int:
         raise Refused("the tag message is the release note's headline, so it cannot be empty")
     cmd_preflight()
     value = version()
-    run("git", "tag", "-a", value, "-m", headline)
+    # Signed as a practice, not for the release's integrity: the commit signature
+    # already attests the code and immutability freezes the pin. A tag signature
+    # is what makes a forge show the tag as verified, and an "Unverified" badge on
+    # a release is a signal nobody should have to explain away.
+    run("git", "tag", "-s", "-m", headline, value)
     note(f"tagged {value}")
     print("  next: mise run release:push")
     return 0

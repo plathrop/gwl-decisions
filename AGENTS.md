@@ -93,8 +93,10 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
 
 Tags are `YYYY-MM-DD`, suffixed `a`–`z` for a second release in one day; they
 are annotated and immutable, and the commit they point at must be signed and on
-`main` (DR-0004). A tag object is not signed; the commit is, and the ref is
-frozen.
+`main` (DR-0004). `release:tag` signs the tag as well. DR-0004 does not require
+that — the release rests on the commit signature and the frozen ref — but a forge
+shows an unsigned tag as `Unverified`, and that is not a badge to put on a
+release. `release:verify` reports a missing signature and does not refuse it.
 
 The procedure is executable, and it refuses rather than guesses:
 
