@@ -4,7 +4,7 @@ title: "Releases are dated, immutable, and verified"
 summary: "Adopters pin dated immutable tags; the tagged commit must be signed and on main, checked before the tag is pushed."
 date: "2026-12-10"
 authors: ["deepseek-v4.1-flash"]
-reviewers: []
+reviewers: ["Grey Lathrop"]
 status:
   state: "Accepted"
 supersedes: []
@@ -106,13 +106,11 @@ normative surface.**
 - Immutable tags are a cost when a release is genuinely wrong: the repair is a
   new release, which is more work than amending a tag and much cheaper for
   everyone downstream.
-- The tag ruleset does not exist yet, so clause 3 is an obligation rather than a
-  description, and this record's immutability clause is a promise rather than a
-  construction — the weaker thing by this repository's own standard. Measured on
-  2026-12-10, the repository carries one ruleset, on `main`; nothing targets
-  tags, so a tag can be deleted or moved by anyone who can push one
-  (`EVIDENCE.md`). Applying `deletion` + `update` is the remaining act
-  (`DRS-wtmjx7`) and belongs before the first tag, not with it.
+- The tag ruleset was applied on 2026-12-10, before the first tag: target `tag`,
+  `~ALL`, no bypass actors, rules `deletion` and `update`. Both rules were
+  measured on this repository before it was applied, and both refuse what they
+  are meant to (`EVIDENCE.md`), so the immutability clause is a construction
+  rather than a promise by the time this record is ratified.
 - The assertions sit in the procedure, in one function: the release job runs it
   on a published tag rather than restating it, and `push` runs the same function
   before publishing, so a tag that fails verification is never published in the
