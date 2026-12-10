@@ -62,7 +62,9 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
 
 - `drs.py check --strict` passes before a record is merged.
 - `drs.py index` runs in the same commit as the record it describes; a stale
-  index is an error.
+  index is an error. Regenerate *before* formatting, then run `dprint fmt`:
+  `index` writes its own table padding, and `check` compares the index by
+  content, so the formatter's padding is not staleness.
 - `reviewers` is filled by the ratifier, in the pull request, before the merge.
   Leave it empty and let the audit fail — that failure is the reminder.
 - Name the record you are following by id in the commit subject (`DR-0007: …`)
