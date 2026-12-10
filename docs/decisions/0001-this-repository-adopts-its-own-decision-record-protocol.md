@@ -16,22 +16,11 @@ supersedes: []
 
 This repository ships a protocol for decision records together with the tool
 that audits a corpus. Until now the protocol lived inside `gwl-agent-skills`, a
-monorepo of skills that explicitly declined to keep records of its own, on this
-argument:
-
-> A record is for a corpus that is reviewed and ratified, and the artifact that
-> ships from here is the skill itself: a records directory would be invisible to
-> the adopter who loads `SKILL.md`.
-
-That argument was about that repository, and three things make this one
-different. It has adopters whose corpora depend on the format and who need to
-cite the reasoning behind a rule — flint's `DR-0007` and `DR-0010`,
-gwl-systems' `DR-0019`. Its format is under active change, which is exactly
-when someone needs to know why a clause moved. And it now has a release
-process, so a reader can hold this repository to what it promised at a
-revision. The decisive one is the first: a rationale that exists only in a
-document the protocol does not govern cannot be cited by the people the rules
-bind.
+monorepo of skills that declined to keep records of its own. It has adopters
+now: corpora written against the format, in repositories whose own records cite
+the rules they are written under. The only account of why those rules are what
+they are is a dated narrative in `EVIDENCE.md`, and the format is under active
+change.
 
 Two facts about the situation that this record must not pretend away. The
 maintainer is one person, who will ratify their own records; the protocol
@@ -92,13 +81,25 @@ tag because no release exists yet.
 
 ### No records here, as the monorepo decided
 
-The quoted argument above. It is right about the artifact — a records
-directory *is* invisible to an adopter who loads `SKILL.md` — and wrong about
-why records exist, which is that they are addressed to whoever comes next, not
-only to the person installing the skill. The monorepo also had no better home:
-its evidence log was append-only prose with no ratified state, no citable
-handle, and no lifecycle, and it was edited in place. Adopting the protocol
-here is the smaller change than pretending that log is a corpus.
+The monorepo's position was this:
+
+> A record is for a corpus that is reviewed and ratified, and the artifact that
+> ships from here is the skill itself: a records directory would be invisible to
+> the adopter who loads `SKILL.md`.
+
+It is right about the artifact — a records directory *is* invisible to an
+adopter who loads `SKILL.md` — and wrong about why records exist, which is that
+they are addressed to whoever comes next, not only to the person installing the
+skill. The argument was also about that repository: this one has adopters whose
+corpora depend on the format and who need to cite the reasoning behind a rule —
+flint's `DR-0007` and `DR-0010`, gwl-systems' `DR-0019` — and a format under
+active change, which is exactly when someone needs to know why a clause moved.
+The decisive one is the first: a rationale that exists only in a document the
+protocol does not govern cannot be cited by the people the rules bind. The
+monorepo also had no better home: its evidence log was append-only prose with no
+ratified state, no citable handle, and no lifecycle, and it was edited in place.
+Adopting the protocol here is the smaller change than pretending that log is a
+corpus.
 
 ### Records for repository engineering only
 
