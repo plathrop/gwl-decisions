@@ -62,7 +62,12 @@ def run(*args: str) -> str:
     result = try_run(*args)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
-        raise Refused(f"{' '.join(args)} failed: {detail}" if detail else f"{' '.join(args)} failed")
+        # A command can exit non-zero with nothing to say -- `--quiet` swallows
+        # some rejections entirely -- so the code is always reported.
+        raise Refused(
+            f"{' '.join(args)} failed (exit {result.returncode})"
+            + (f": {detail}" if detail else ", with no output")
+        )
     return result.stdout.strip()
 
 
@@ -188,8 +193,24 @@ def require_on_main() -> None:
 
 
 def require_tags_current() -> None:
-    """Order against the remote's tags, not a clone that may be days old."""
-    run("git", "fetch", "--quiet", "--tags", "origin")
+    """Make the remote's tags authoritative before ordering or verifying.
+
+    `--force` is not decoration. `actions/checkout` fetches a tag build twice and
+    the second fetch force-points `refs/tags/<tag>` at the *commit*, so the local
+    ref is lightweight while the published one is the annotated tag object. A
+    plain `git fetch --tags` refuses to correct that ("would clobber existing
+    tag") and exits 1 with nothing on stderr, and until it is corrected
+    `git cat-file -t <tag>` answers `commit`, so verification fails as well.
+    Forcing makes the remote authoritative, which is what verifying a published
+    tag means.
+    """
+    result = try_run("git", "fetch", "--force", "--tags", "origin")
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise Refused(
+            f"could not fetch tags from origin (exit {result.returncode})"
+            + (f": {detail}" if detail else ", with no output")
+        )
 
 
 def require_pushed() -> None:

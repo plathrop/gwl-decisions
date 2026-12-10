@@ -139,6 +139,16 @@ ok "push published the tag"
 release verify "$first" >/dev/null
 ok "verify accepts the published tag"
 
+# `actions/checkout` fetches a tag build a second time with `+<sha>:refs/tags/<tag>`,
+# which force-points the local ref at the commit: the published tag is annotated,
+# the local one is not. A plain fetch refuses to correct that and exits 1 with no
+# message under --quiet, and cat-file then answers `commit` -- so verification
+# has to force, and this is what the first release's CI run died on.
+git tag -f "$first" "$(git rev-parse "$first^{commit}")" >/dev/null
+[ "$(git cat-file -t "$first")" = commit ] || fail "could not simulate a lightweight local tag"
+release verify "$first" >/dev/null
+ok "verify repairs a tag that a checkout left pointing at the commit"
+
 # Verification reads the tag, not the checkout: preparing the next release on
 # main must not make the previous one unverifiable.
 release prepare "$second" >/dev/null
