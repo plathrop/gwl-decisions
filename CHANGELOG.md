@@ -56,10 +56,17 @@ under this one.
 
 Release identity: `da38be70fe96`.
 
-## Unreleased
+## 2026-12-10a
+
+A second release on the same day, and the second release ever. The change
+is small; the point is that the machinery cut it.
 
 - **Release tags are signed.** The release still rests on the commit signature
   and the frozen ref — a tag signature is not required — but a forge shows an
   unsigned tag as `Unverified`, so `release:tag` signs from here on. The
   `2026-12-10` tag predates this and cannot be re-signed; tags are immutable, and
   that is the trade the decision already made.
+
+Release identity: `da38be70fe96`.
+
+## Unreleased
