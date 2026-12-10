@@ -6,7 +6,7 @@ still change what the protocol means — so this file names the semantic change,
 not the diff. The identity hash at the end of each entry is what
 `drs.py --version` printed when the release was cut.
 
-## Unreleased
+## 2026-12-10
 
 The first release. Adopters of the skill as it stood inside `gwl-agent-skills`
 are the audience, so this section is what changed *relative to that*, not a
@@ -53,3 +53,7 @@ summary of the repository.
 
 No format change: corpora that pass `check` under the previous revision pass
 under this one.
+
+Release identity: `da38be70fe96`.
+
+## Unreleased
