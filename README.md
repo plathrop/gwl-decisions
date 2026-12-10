@@ -22,6 +22,7 @@ fails when the format moves.
 | [`EVIDENCE.md`](EVIDENCE.md)         | Measurements and incidents, kept as written; records cite it rather than restate. |
 | [`CHANGELOG.md`](CHANGELOG.md)       | What each release changed for an adopter.                                         |
 | [`tests/`](tests/)                   | The tool's suite. Deliberately outside the skill: the artifact ships no tests.    |
+| [`scripts/`](scripts/)               | Repository tooling: the release procedure, wrapped by `mise run release:*`.       |
 
 Two directories are called "decisions", and they are different things:
 
@@ -66,12 +67,30 @@ hash of its normative surface. See [Releases](#releases).
 ## Releases
 
 Tags are dates — `2026-12-10`, with a trailing letter for a second release in
-one day (`2026-12-10a`) — and they are annotated, signed, and immutable. A tag
-never moves, and a tag ruleset enforces that rather than promising it. The
-signature is checked with `git verify-tag` against
-[`.github/allowed_signers`](.github/allowed_signers), so anyone can verify it
-without the forge; it is checked before the tag is pushed, because a pushed tag
-is immutable and a mistake in one cannot be fixed.
+one day (`2026-12-10a`) — and they are annotated and immutable: a tag never
+moves, and a tag ruleset enforces that rather than promising it.
+
+Immutability alone is not enough, because a tag can point at any commit,
+including one that never went through `main`. So a release also requires that
+**the tagged commit came through `main`**: it is signed by a key in
+[`.github/allowed_signers`](.github/allowed_signers) and it is an ancestor of
+`main`. The release procedure asserts both before the tag is pushed — the only
+moment a mistake can still be fixed — and CI asserts them again afterwards.
+Tag objects themselves are not signed; the commit is, and the pin is frozen.
+
+### Checking a release locally
+
+The signing keys are in the repository, so you can verify a commit, or the
+commit a tag points at, without touching your git config:
+
+```bash
+git -c gpg.ssh.allowedSignersFile="$PWD/.github/allowed_signers" \
+  verify-commit "2026-12-10^{commit}"
+```
+
+From a checkout that is all it takes; from anywhere else, fetch
+`.github/allowed_signers` first and point `-c` at it. CI runs the same command,
+which is why the file is committed rather than kept in a machine's config.
 
 Adopters pin the **tag**. The identity hash exists for the other direction: an
 installed copy cannot know which tag it was cloned from, so `--version` and the

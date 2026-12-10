@@ -15,6 +15,7 @@ already decided).
 | `decisions/`      | The skill. The installed artifact. Nothing else belongs in it.         |
 | `docs/decisions/` | This repository's record corpus, at the path the protocol defaults to. |
 | `tests/`          | The tool's suite, outside the skill so the artifact ships no tests.    |
+| `scripts/`        | Repository tooling: the release procedure (`mise run release:*`).      |
 | `EVIDENCE.md`     | Measurements and incidents, dated and kept as written.                 |
 | `CHANGELOG.md`    | What each release changed for an adopter.                              |
 
@@ -88,20 +89,27 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
 ## Releases
 
 Tags are `YYYY-MM-DD`, suffixed `a`–`z` for a second release in one day; they
-are annotated, signed, and immutable. The order matters, because a pushed tag
-can no longer be corrected:
+are annotated and immutable, and the commit they point at must be signed and on
+`main` (DR-0004). A tag object is not signed; the commit is, and the ref is
+frozen.
 
-1. set `decisions/VERSION` to the release date, in the release commit;
-2. add the `CHANGELOG.md` entry, ending with the identity hash
-   `scripts/drs.py --version` prints;
-3. `git tag -s -m "<release headline>" <date>` — annotated and signed, with the
-   headline in the message;
-4. `git verify-tag <date>`, which checks against `.github/allowed_signers`;
-5. push the tag.
+The procedure is executable, and it refuses rather than guesses:
 
-A tag that fails verification is deleted locally and never pushed — not pushed
-and then deleted, because the ruleset will refuse. Do not move or re-cut a
-pushed tag either; a release that is wrong is followed by another release.
+```bash
+mise run release:prepare 2026-12-10     # bumps VERSION, opens a CHANGELOG section
+#   ... write the entry (it ends with the identity hash), commit, land on main
+mise run release:check                  # everything that must be true before a tag
+mise run release:tag "the headline"     # annotated tag, message = the headline
+mise run release:push                   # push, then confirm what origin has
+```
+
+`release:check` is the one that matters and it will tell you why it failed:
+clean tree, on `main`, `HEAD` equal to `origin/main`, a `VERSION` shaped like a
+release date, a `CHANGELOG.md` section for it, a signed `HEAD` against
+`.github/allowed_signers`, and no existing tag. Verification happens *before*
+the tag is pushed because a pushed tag can no longer be corrected — not pushed
+and then checked. Do not move or re-cut a pushed tag either; a release that is
+wrong is followed by another release.
 
 Git workflow (worktrees, the local fast-forward merge protocol, signing) is
 governed by the user's global agent instructions, not restated here.

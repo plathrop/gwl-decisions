@@ -5,3 +5,46 @@
 # floor the tool promises (3.11), which this pin does not describe.
 python = "3.15"
 dprint = "0.64.3"
+
+[tasks.test]
+description = "The unit suite"
+run = "python3 -m unittest discover -s tests"
+
+[tasks."test:roundtrip"]
+description = "Generate a corpus, format it, require the audit to pass"
+run = "bash tests/roundtrip.sh"
+
+[tasks.corpus]
+description = "This repository's own records (dogfood, not compatibility)"
+run = "python3 decisions/scripts/drs.py check --strict"
+
+[tasks.fmt]
+description = "Format"
+run = "dprint fmt"
+
+[tasks."fmt:check"]
+description = "Check formatting without writing"
+run = "dprint check"
+
+[tasks.check]
+description = "Everything CI runs, before CI runs it"
+depends = ["fmt:check", "test", "test:roundtrip", "corpus"]
+
+# A release is three acts with different preconditions, so it is three tasks:
+# bump and write the entry, tag the checked commit, publish the tag. Each one
+# refuses rather than guesses; scripts/release holds the assertions.
+[tasks."release:prepare"]
+description = "Bump VERSION and open a CHANGELOG section (argument: the release date)"
+run = "bash scripts/release prepare"
+
+[tasks."release:check"]
+description = "Everything that must be true before a tag exists"
+run = "bash scripts/release check"
+
+[tasks."release:tag"]
+description = "Check, then create the annotated tag (argument: the release headline)"
+run = "bash scripts/release tag"
+
+[tasks."release:push"]
+description = "Push the tag and confirm what landed"
+run = "bash scripts/release push"

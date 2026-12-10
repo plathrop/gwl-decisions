@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+#
+# The release procedure, executable. `mise run release:*` wraps these
+# subcommands; see AGENTS.md.
+#
+#   scripts/release prepare <YYYY-MM-DD[a-z]?>   bump VERSION, open a CHANGELOG section
+#   scripts/release check                        everything that must be true before a tag
+#   scripts/release tag "<headline>"             check, then create the annotated tag
+#   scripts/release push                         push the tag, confirming what landed
+#
+# Two things are deliberately not here: editing the CHANGELOG entry (that is
+# judgement) and pushing main (that is a merge, which has its own gate).
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo"
+
+allowed_signers="$repo/.github/allowed_signers"
+drs="decisions/scripts/drs.py"
+
+fail() {
+    printf 'release: %s\n' "$1" >&2
+    exit 1
+}
+
+step() {
+    printf '  ok: %s\n' "$1"
+}
+
+version() {
+    tr -d '[:space:]' < decisions/VERSION
+}
+
+require_version_shape() {
+    local v
+    v="$(version)"
+    [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}[a-z]?$ ]] ||
+        fail "decisions/VERSION is '$v'; expected YYYY-MM-DD, or YYYY-MM-DDx for a second release in one day"
+    printf '%s' "$v"
+}
+
+require_clean() {
+    [[ -z "$(git status --porcelain)" ]] ||
+        fail "working tree is dirty; commit before releasing, so the tag is a commit that exists"
+    step "working tree is clean"
+}
+
+require_main() {
+    local branch
+    branch="$(git rev-parse --abbrev-ref HEAD)"
+    [[ "$branch" = main ]] || fail "on '$branch'; releases are cut from main"
+    step "on main"
+}
+
+require_pushed() {
+    git fetch --quiet origin main
+    [[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]] ||
+        fail "HEAD is not origin/main; push the release commit first, or the tag will point at something nobody has seen"
+    git merge-base --is-ancestor HEAD origin/main ||
+        fail "HEAD is not an ancestor of origin/main"
+    step "HEAD is origin/main"
+}
+
+require_signed() {
+    git -c "gpg.ssh.allowedSignersFile=$allowed_signers" verify-commit HEAD >/dev/null 2>&1 ||
+        fail "HEAD is not signed by a key in .github/allowed_signers; this is the property the release rests on"
+    step "HEAD is signed by a key in .github/allowed_signers"
+}
+
+require_changelog_entry() {
+    local v="$1"
+    grep -qE "^## \[?${v}\]?([[:space:]]|\$)" CHANGELOG.md ||
+        fail "CHANGELOG.md has no '## ${v}' section; an adopter learns what changed there, and the audit cannot tell them"
+    step "CHANGELOG.md has a section for $v"
+}
+
+require_tag_absent() {
+    local v="$1"
+    if git rev-parse -q --verify "refs/tags/${v}" >/dev/null; then
+        fail "tag ${v} already exists; a release that is wrong is followed by another release, never re-cut"
+    fi
+    step "tag $v does not exist yet"
+}
+
+cmd_prepare() {
+    local v="${1:-}"
+    [[ -n "$v" ]] || fail "usage: scripts/release prepare <YYYY-MM-DD[a-z]?>"
+    [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}[a-z]?$ ]] ||
+        fail "'$v' is not a release date; expected YYYY-MM-DD, or YYYY-MM-DDx"
+
+    require_clean
+    require_main
+    require_tag_absent "$v"
+
+    printf '%s\n' "$v" > decisions/VERSION
+
+    if ! grep -qE "^## \[?${v}\]?([[:space:]]|\$)" CHANGELOG.md; then
+        python3 - "$v" <<'PY'
+import pathlib
+import sys
+
+version = sys.argv[1]
+path = pathlib.Path("CHANGELOG.md")
+text = path.read_text(encoding="utf-8")
+marker = "## Unreleased\n"
+if marker not in text:
+    sys.exit("release: CHANGELOG.md has no '## Unreleased' heading to open a section above")
+path.write_text(text.replace(marker, f"## {version}\n\n{marker}", 1), encoding="utf-8")
+PY
+        step "opened a section for $v in CHANGELOG.md"
+    fi
+
+    command -v dprint >/dev/null ||
+        fail "dprint is not on PATH; run through mise, or activate it first"
+    dprint fmt >/dev/null
+
+    echo
+    echo "release: $v prepared"
+    python3 "$drs" --version
+    cat <<EOF
+
+Next, in order:
+
+  1. write the CHANGELOG entry for $v, ending with the identity above;
+  2. commit and land it on main;
+  3. mise run release:tag "<one-line headline>";
+  4. mise run release:push.
+EOF
+}
+
+cmd_check() {
+    require_clean
+    require_main
+    require_pushed
+    local v
+    v="$(require_version_shape)"
+    require_changelog_entry "$v"
+    require_signed
+    require_tag_absent "$v"
+    echo "release: $v is ready to tag ($(python3 "$drs" --version | tail -1))"
+}
+
+cmd_tag() {
+    local headline="${1:-}"
+    [[ -n "$headline" ]] ||
+        fail "usage: scripts/release tag \"<headline>\" — the tag message is the release note's headline"
+    cmd_check
+    local v
+    v="$(version)"
+    git tag -a "$v" -m "$headline"
+    echo "release: tagged $v"
+    echo "  next: mise run release:push"
+}
+
+cmd_push() {
+    require_clean
+    require_main
+    local v
+    v="$(require_version_shape)"
+
+    git rev-parse -q --verify "refs/tags/${v}" >/dev/null ||
+        fail "no local tag ${v}; run: mise run release:tag \"<headline>\""
+    [[ "$(git rev-parse "refs/tags/${v}^{commit}")" = "$(git rev-parse HEAD)" ]] ||
+        fail "tag ${v} does not point at HEAD; a release points at the commit that was checked"
+    require_signed
+    step "tag $v points at a signed HEAD"
+
+    local local_oid remote_oid
+    local_oid="$(git rev-parse "refs/tags/${v}")"
+
+    git push --quiet origin "refs/tags/${v}"
+    remote_oid="$(git ls-remote --tags origin "refs/tags/${v}" | cut -f1)"
+    [[ "$remote_oid" = "$local_oid" ]] ||
+        fail "origin has ${remote_oid:-nothing} at $v, not $local_oid; check the remote before trusting this release"
+    echo "release: $v is published"
+    echo "  identity: $(python3 "$drs" --version | tail -1)"
+}
+
+case "${1:-}" in
+prepare) shift; cmd_prepare "$@" ;;
+check) shift; cmd_check "$@" ;;
+tag) shift; cmd_tag "$@" ;;
+push) shift; cmd_push "$@" ;;
+*)
+    cat >&2 <<'USAGE'
+usage: scripts/release <prepare|check|tag|push> [args]
+
+  prepare <date>   bump VERSION and open a CHANGELOG section
+  check            everything that must be true before a tag exists
+  tag <headline>   check, then create the annotated tag
+  push             push the tag and confirm what landed
+USAGE
+    exit 2
+    ;;
+esac

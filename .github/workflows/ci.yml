@@ -63,15 +63,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.15"
-      - name: verify the tag signature
-        # Not a gate: by the time this runs the tag is already pushed, and the
-        # ruleset will not let it be corrected. It is the detector for a
-        # release procedure that skipped `git verify-tag` locally, which is
-        # where the check belongs (DR-0004).
+      - name: the tagged commit came through main, signed
+        # A tag does not inherit the branch ruleset, so it can point anywhere.
+        # What a release rests on is that the tagged commit is on main and
+        # signed. The release procedure asserts this before the tag is pushed,
+        # which is the only place it can block anything; this is the detector
+        # for a release that skipped it (DR-0004).
         run: |
           set -euo pipefail
-          git config gpg.ssh.allowedSignersFile "$PWD/.github/allowed_signers"
-          git verify-tag --raw "${GITHUB_REF_NAME}"
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "${GITHUB_REF_NAME}^{commit}" origin/main
+          git -c gpg.ssh.allowedSignersFile="$PWD/.github/allowed_signers" \
+            verify-commit "${GITHUB_REF_NAME}^{commit}"
       - name: VERSION matches the tag
         run: |
           set -euo pipefail
