@@ -1,0 +1,4 @@
+# Python bytecode. The test suite is run with the interpreter directly, so a
+# stray run drops caches next to the sources.
+__pycache__/
+*.py[cod]

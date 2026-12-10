@@ -1,0 +1,7 @@
+[tools]
+# Pinned to the minor, not the patch: a security release should not need a
+# commit here. dprint is pinned exactly because formatting must be
+# reproducible; the interpreter only has to be new enough. CI also tests the
+# floor the tool promises (3.11), which this pin does not describe.
+python = "3.15"
+dprint = "0.64.3"

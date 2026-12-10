@@ -1,0 +1,4 @@
+# A roster, not enforcement: merges land as signed pushes to main, so no
+# code-owner review rule can gate them. This file is where the approver set is
+# written down.
+* @plathrop

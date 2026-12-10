@@ -1,0 +1,26 @@
+{
+  "json": {
+  },
+  "markdown": {
+    "lineWidth": 120,
+    "emphasisKind": "asterisks"
+  },
+  "toml": {
+  },
+  "yaml": {
+  },
+  // The records corpus is deliberately NOT excluded. Formatting it is the
+  // point: `tests/roundtrip.sh` only proves anything if a real formatter gets
+  // to rewrite real records and the audit still passes.
+  "excludes": [
+    "**/*-lock.json",
+    ".pebble/**",
+    ".pi/**"
+  ],
+  "plugins": [
+    "npm:@dprint/json@0.24.0",
+    "npm:@dprint/markdown@0.24.0",
+    "npm:@dprint/toml@0.8.0",
+    "npm:dprint-plugin-yaml@0.6.0"
+  ]
+}
