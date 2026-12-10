@@ -86,7 +86,12 @@ printf '%s %s\n' "$(git config user.email)" "$(cat "$tmp/key.pub")" \
 printf 'unreleased\n' >decisions/VERSION
 git add -A
 git commit -q -m "test: a tag-free fixture, unreleased, with this clone's signing key"
-git push -q origin main
+# Forced on purpose: the fixture's main is the commit under test, and the origin
+# inherits whatever main the working repository had. If main has moved ahead of
+# the branch — a ledger commit landing while the branch is open, say — a plain
+# push is rejected as non-fast-forward and the whole script stops before its
+# first assertion. The bare origin is throwaway; nothing here needs its history.
+git push -q --force origin main
 
 [ -z "$(git tag -l)" ] || fail "the fixture inherited tags from this repository"
 [ "$(cat decisions/VERSION)" = unreleased ] || fail "the fixture did not reset VERSION"
