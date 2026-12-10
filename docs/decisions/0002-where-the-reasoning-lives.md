@@ -38,14 +38,14 @@ is supposed to state as rules.
 
 **Each artifact has one job, and an explanation goes to exactly one of them.**
 
-| Artifact                 | Holds                                                                                   | Never holds                                                          |
-| ------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `decisions/SKILL.md`     | The normative protocol. Stated as rules, with the rejected alternative named in a line. | The argument for a rule.                                             |
-| `docs/decisions/DR-*.md` | A decision: what was chosen, what lost, and why. Ratified; superseded, never edited.    | Implementation detail, or a restatement of what `SKILL.md` requires. |
-| `EVIDENCE.md`            | What was observed or measured, with method and date.                                    | What to do about it.                                                 |
-| `CHANGELOG.md`           | What a release changed **for an adopter**.                                              | A diff, or a rule's rationale.                                       |
-| `decisions/references/`  | Depth needed while doing the work: worked examples, format notes.                       | Authority of any kind.                                               |
-| `README.md` (both)       | What this is, how to install it, what the shape is.                                     | Reasoning about a decision.                                          |
+| Artifact                 | Holds                                                                                                                     | Never holds                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `decisions/SKILL.md`     | The normative protocol. Stated as rules, with the rejected alternative named in a line.                                   | The argument for a rule.                                             |
+| `docs/decisions/DR-*.md` | A decision: what was chosen, what lost, and why. Superseded rather than rewritten; amended only by its justifying record. | Implementation detail, or a restatement of what `SKILL.md` requires. |
+| `EVIDENCE.md`            | What was observed or measured, with method and date.                                                                      | What to do about it.                                                 |
+| `CHANGELOG.md`           | What a release changed **for an adopter**.                                                                                | A diff, or a rule's rationale.                                       |
+| `decisions/references/`  | Depth needed while doing the work: worked examples, format notes.                                                         | Authority of any kind.                                               |
+| `README.md` (both)       | What this is, how to install it, what the shape is.                                                                       | Reasoning about a decision.                                          |
 
 Three rules make the table enforceable:
 

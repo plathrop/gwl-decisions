@@ -1,7 +1,7 @@
 ---
 id: "DR-0004"
 title: "Releases are dated, immutable, and signed"
-summary: "Adopters pin dated immutable signed tags; the tool reports its release and a hash of the normative surface."
+summary: "Adopters pin dated immutable signed tags, verified off-forge; the tool reports its release and an identity hash."
 date: "2026-12-10"
 authors: ["deepseek-v4.1-flash"]
 reviewers: []
@@ -45,32 +45,38 @@ tool reports the release and a hash of its normative surface.**
    with none of the three true.
 2. The date is the release date, not the commit date, so a tag cut a day after
    the work does not lie about when the work was released.
-3. Tags are **annotated, signed, and immutable**. Immutability is a repository
-   rule, not a promise: a tag ruleset refuses deletion and non-fast-forward
-   updates and requires a signature, and it is applied before the first tag
-   exists, because a rule that arrives after the first tag is a rule with a
-   privileged exception. A release that is wrong is followed by another
-   release; it is never re-cut, and adopters never have to wonder whether a
-   tag they pinned still names what it named.
-4. The annotated tag message carries the release note's headline, so `git tag
+3. Tags are **annotated and immutable**. Immutability is a repository rule,
+   not a promise: a tag ruleset refuses deletion and non-fast-forward updates,
+   and it is applied before the first tag exists, because a rule that arrives
+   after the first tag is a rule with a privileged exception. A release that is
+   wrong is followed by another release; it is never re-cut, and adopters never
+   have to wonder whether a tag they pinned still names what it named.
+4. Tags are **signed, and the signature is verified where it can be**. A tag
+   ruleset's signing rule is described in terms of commits, not tag objects, so
+   it is not the mechanism this decision rests on: verification is
+   `git verify-tag` against a committed `allowed_signers` file, run **before the
+   tag is pushed**, because immutability means a pushed tag can no longer be
+   corrected. The ruleset's signing rule stays as a second layer, and what it
+   actually checks is measured rather than assumed.
+5. The annotated tag message carries the release note's headline, so `git tag
    -n` is a table of contents.
 
 ### Identity of a copy
 
-5. `drs.py --version` prints two lines: the release, then the identity hash. A
+6. `drs.py --version` prints two lines: the release, then the identity hash. A
    copy installed by clone-and-copy cannot know its own tag, and this is how it
    answers anyway.
-6. The release comes from `VERSION`, which lives inside the skill because a
+7. The release comes from `VERSION`, which lives inside the skill because a
    copied install must still find it. It is committed before the tag and CI
    asserts it equals the tag: a baked version would be a second copy that can
    drift, and an asserted one cannot disagree in silence. Before the first
    release it reads `unreleased`.
-7. The hash covers the **normative surface**, by one test: every file whose
+8. The hash covers the **normative surface**, by one test: every file whose
    change could change whether an existing record passes `check` — `SKILL.md`,
    `assets/template`, `scripts/drs.py`. `references/` is depth for drafting,
    `VERSION` is release metadata, and the tests live outside the skill; none of
    them can change a finding, so none of them is in the hash.
-8. `check` prints the same identity in its summary line, so an adopter's CI log
+9. `check` prints the same identity in its summary line, so an adopter's CI log
    records which rules ran without anyone remembering to ask, and each release
    note ends with the hash it was cut at, so a hash maps back to a release.
 
@@ -89,6 +95,11 @@ tool reports the release and a hash of its normative surface.**
   immutability clause is a promise rather than a construction — the weaker
   thing by this repository's own standard. Applying it is tracked
   (`DRS-qpggv3`) and belongs before the first tag, not with it.
+- Signature verification sits in the release job and in the release procedure,
+  not in the path of the push: someone can still push a tag and skip both. That
+  is weaker than an enforced gate, and it is stated rather than papered over.
+  Closing it means pushing tags only from a workflow that verifies first, which
+  is a change to the release mechanism and not to this decision.
 - The identity hash will still change for wording edits to `SKILL.md`. That is
   correct for "which rules am I running" and wrong for "which release am I
   running", and the two lines exist precisely so neither has to be the other.

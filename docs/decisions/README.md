@@ -9,10 +9,10 @@ matter by `drs.py index` and checked by `drs.py check`.
 
 ## Live
 
-| Record                                                                     | Date       | Title                                                   | Decision                                                                                                                  | State    |
-| -------------------------------------------------------------------------- | ---------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------- |
-| [DR-0001](0001-this-repository-adopts-its-own-decision-record-protocol.md) | 2026-12-10 | This repository adopts its own decision record protocol | The protocol binds this repository's maintainers, not only its adopters, including changes that land after this record.   | Accepted |
-| [DR-0002](0002-where-the-reasoning-lives.md)                               | 2026-12-10 | Where the reasoning lives                               | SKILL.md states rules, records carry the argument, EVIDENCE.md carries measurements, CHANGELOG.md carries release deltas. | Accepted |
-| [DR-0003](0003-the-protocol-moves-to-its-own-repository.md)                | 2026-12-10 | The protocol moves to its own repository                | Own repository, no history carried, artifact-first layout; transport deliberately undecided.                              | Accepted |
-| [DR-0004](0004-releases-are-dated-immutable-and-signed.md)                 | 2026-12-10 | Releases are dated, immutable, and signed               | Adopters pin dated immutable signed tags; the tool reports its release and a hash of the normative surface.               | Accepted |
-| [DR-0005](0005-our-own-records-are-never-validation-input.md)              | 2026-12-10 | Our own records are never validation input              | Compatibility evidence comes from frozen fixtures; if a record here is useful as test data, copy it and freeze the copy.  | Accepted |
+| Record | Date | Title | Decision | State |
+| --- | --- | --- | --- | --- |
+| [DR-0001](0001-this-repository-adopts-its-own-decision-record-protocol.md) | 2026-12-10 | This repository adopts its own decision record protocol | The protocol binds this repository's maintainers, not only its adopters, including changes that land after this record. | Accepted |
+| [DR-0002](0002-where-the-reasoning-lives.md) | 2026-12-10 | Where the reasoning lives | SKILL.md states rules, records carry the argument, EVIDENCE.md carries measurements, CHANGELOG.md carries release deltas. | Accepted |
+| [DR-0003](0003-the-protocol-moves-to-its-own-repository.md) | 2026-12-10 | The protocol moves to its own repository | Own repository, no history carried, artifact-first layout; transport deliberately undecided. | Accepted |
+| [DR-0004](0004-releases-are-dated-immutable-and-signed.md) | 2026-12-10 | Releases are dated, immutable, and signed | Adopters pin dated immutable signed tags, verified off-forge; the tool reports its release and an identity hash. | Accepted |
+| [DR-0005](0005-our-own-records-are-never-validation-input.md) | 2026-12-10 | Our own records are never validation input | Compatibility evidence comes from frozen fixtures; if a record here is useful as test data, copy it and freeze the copy. | Accepted |
