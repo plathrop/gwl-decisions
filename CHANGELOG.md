@@ -104,7 +104,11 @@ revision passes under this one.
 
 Release identity: `74af23fdd750`.
 
-## Unreleased
+## 2026-12-12a
+
+Higher-signal `drs.py check` output on retrofitted corpora with `legacy_bodies`.
+No format change: corpora that pass `check` under the previous revision pass
+under this one.
 
 - **`drs.py check` separates `legacy_bodies` exemptions from warnings and groups them by deviation shape.**
   Legacy heading and filename exemptions now report under `legacy:` instead of
@@ -118,3 +122,7 @@ Release identity: `74af23fdd750`.
 - **`drs.py check` prints legacy summaries and warnings before errors** (flushing
   `stdout` before `stderr`), so failures sit directly above the summary line at
   the bottom of terminal and CI output.
+
+Release identity: `1016958ec8c0`.
+
+## Unreleased
