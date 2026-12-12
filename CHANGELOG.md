@@ -125,7 +125,11 @@ under this one.
 
 Release identity: `1016958ec8c0`.
 
-## Unreleased
+## 2026-12-12b
+
+Opt-in cross-branch id collision detection for `drs.py check` (`DR-0007`). No
+format change: corpora that pass `check` under the previous revision pass under
+this one.
 
 - **`drs.py check --ref <ref>` detects cross-branch id collisions.**
   Opt-in and repeatable (`check` stays hermetic by default). For every record id
@@ -136,3 +140,7 @@ Release identity: `1016958ec8c0`.
   aborting the rest of the audit) when `git` is present and `<ref>` does not
   resolve. `SKILL.md` also notes the complementary habit: allocate ids as late
   as the work allows (`DR-0007`).
+
+Release identity: `1205aba373b9`.
+
+## Unreleased
