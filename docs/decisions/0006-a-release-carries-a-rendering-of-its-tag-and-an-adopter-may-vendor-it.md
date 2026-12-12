@@ -4,7 +4,7 @@ title: "A release carries a rendering of its tag, and an adopter may vendor it"
 summary: "A release publishes the skill at its tag as a tarball, re-derivable from it; vendoring that extraction is supported, forking is not."
 date: "2026-12-12"
 authors: ["deepseek-v4.1-flash"]
-reviewers: []
+reviewers: ["Grey Lathrop"]
 status:
   state: "Accepted"
 supersedes: []
