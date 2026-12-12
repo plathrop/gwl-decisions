@@ -779,7 +779,7 @@ class LegacyBodies(CorpusCase):
             "missing '## Alternatives Considered', '## References', '### Do Nothing' "
             "(--verbose to list)",
         )
-        self.assertIn("4 record(s) (3 legacy), 0 error(s), 0 warning(s)", lines[1])
+        self.assertIn("4 record(s) (3 exempted), 0 error(s), 0 warning(s)", lines[1])
 
         code, out, err = self.run_check(strict=True, verbose=True)
         self.assertEqual(code, 0)
@@ -796,7 +796,7 @@ class LegacyBodies(CorpusCase):
             "legacy: 2026-09-03-old-3.md (legacy_bodies): dated filename; "
             "missing '## Alternatives Considered', '## References', '### Do Nothing'",
         )
-        self.assertIn("4 record(s) (3 legacy), 0 error(s), 0 warning(s)", vlines[3])
+        self.assertIn("4 record(s) (3 exempted), 0 error(s), 0 warning(s)", vlines[3])
 
     def test_single_legacy_outlier_names_its_file_directly(self):
         legacy_body = "# Legacy\n\n## Context\n\n## Decision\n\n## Consequences\n"
@@ -830,7 +830,7 @@ class LegacyBodies(CorpusCase):
             "missing '## Decision', '## Consequences', '## Alternatives Considered', "
             "'## References', '### Do Nothing'",
         )
-        self.assertIn("4 record(s) (3 legacy), 0 error(s), 0 warning(s)", lines[2])
+        self.assertIn("4 record(s) (3 exempted), 0 error(s), 0 warning(s)", lines[2])
 
     def test_number_mismatches_group_when_multiple_and_detail_in_verbose(self):
         self.write("0010-alpha.md", front_matter(id="DR-0001", title="Alpha") + BODY)
@@ -935,14 +935,34 @@ class LegacyBodies(CorpusCase):
         self.assertEqual(len(lines), 3, out)
         self.assertTrue(lines[0].startswith("legacy: 2 record(s) via legacy_bodies:"))
         self.assertTrue(lines[1].startswith("warning: 0004-boundary.md:"))
-        self.assertIn("4 record(s) (2 legacy), 0 error(s), 1 warning(s)", lines[2])
+        self.assertIn("4 record(s) (2 exempted), 0 error(s), 1 warning(s)", lines[2])
 
-    def test_clean_corpus_omits_legacy_tally_from_summary(self):
+    def test_conforming_record_in_legacy_bodies_is_not_counted_as_exempted(self):
+        self.record(1, front_matter(id="DR-0001", title="Conforming") + BODY, slug="conforming")
+        self.write("2026-09-02-old.md", front_matter(id="DR-0002", title="Old") + BODY)
+        self.record(
+            3,
+            front_matter(
+                id="DR-0003", title="Adoption", legacy_bodies='["DR-0001", "DR-0002"]'
+            )
+            + BODY,
+            slug="adoption",
+        )
+        self.index()
+
+        code, out, err = self.run_check(strict=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn("3 record(s) (1 exempted), 0 error(s), 1 warning(s)", out)
+        self.assertIn("already conforms; prune it", out)
+
+    def test_clean_corpus_omits_exempted_tally_from_summary(self):
         self.record(1, front_matter() + BODY)
         self.index()
         code, out, err = self.run_check(strict=True)
         self.assertEqual(code, 0)
         self.assertEqual(err, "")
+        self.assertNotIn("exempted", out)
         self.assertNotIn("legacy", out)
         self.assertIn("1 record(s), 0 error(s), 0 warning(s)", out)
 

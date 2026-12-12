@@ -496,12 +496,19 @@ class Finding:
     `judgement` (heuristics a human has to settle) as warnings. `legacy`
     (bodies the protocol forbids rewriting) has its own level so permanent
     adoption exemptions do not inflate warning counts or bury actionable output.
+
+    Legacy findings also carry their structured deviation (`heading`, or
+    `detail` + `signature`) at creation time so the formatter never re-parses
+    English messages.
     """
 
     level: str  # "error" | "warning" | "legacy"
     where: str
     message: str
     kind: str = "protocol"  # protocol | lint | unmanaged | legacy | judgement
+    heading: str = ""
+    detail: str = ""
+    signature: str = ""
 
 
 @dataclass
@@ -767,6 +774,7 @@ def check_record(record: Record, corpus: Corpus) -> list[Finding]:
                     where,
                     f"missing heading {heading!r} (legacy_bodies)",
                     kind="legacy",
+                    heading=heading,
                 )
             )
         else:
@@ -785,6 +793,8 @@ def check_record(record: Record, corpus: Corpus) -> list[Finding]:
                 where,
                 "dated legacy filename; expected NNNN-slug.md (legacy_bodies)",
                 kind="legacy",
+                detail="dated filename",
+                signature="dated filename",
             )
             if legacy
             else Finding("error", where, "dated filename; expected NNNN-slug.md")
@@ -796,6 +806,8 @@ def check_record(record: Record, corpus: Corpus) -> list[Finding]:
                 where,
                 f"filename is not {expected} (legacy_bodies)",
                 kind="legacy",
+                detail=f"filename is not {expected}",
+                signature="non-canonical filename",
             )
             if legacy
             else Finding("error", where, f"filename is not {expected}")
@@ -803,7 +815,14 @@ def check_record(record: Record, corpus: Corpus) -> list[Finding]:
     elif record.id and match and slug.group(1) != match.group(1):
         message = f"filename numbers {slug.group(1)} but id is {record.id}"
         out.append(
-            Finding("legacy", where, message + " (legacy_bodies)", kind="legacy")
+            Finding(
+                "legacy",
+                where,
+                message + " (legacy_bodies)",
+                kind="legacy",
+                detail=message,
+                signature="filename/id number mismatch",
+            )
             if legacy
             else Finding("error", where, message)
         )
@@ -1447,22 +1466,6 @@ def cmd_index(args: argparse.Namespace) -> int:
     return 0
 
 
-_MISSING_HEADING_RE = re.compile(r"^missing heading ('[^']+') \(legacy_bodies\)$")
-_NUMBER_MISMATCH_RE = re.compile(r"^filename numbers \d+ but id is DR-\d+ \(legacy_bodies\)$")
-
-
-def _legacy_clause(message: str) -> tuple[str, str]:
-    """Return (detail, signature_key) for one non-heading legacy finding."""
-    if message.startswith("dated legacy filename"):
-        return "dated filename", "dated filename"
-    if _NUMBER_MISMATCH_RE.match(message):
-        return message.removesuffix(" (legacy_bodies)"), "filename/id number mismatch"
-    detail = message.removesuffix(" (legacy_bodies)")
-    if detail.startswith("filename is not "):
-        return detail, "non-canonical filename"
-    return detail, detail
-
-
 def _format_legacy(findings: list[Finding], *, verbose: bool = False) -> tuple[list[str], int]:
     """Format legacy_bodies exemptions and return (lines, exempted_record_count).
 
@@ -1481,11 +1484,11 @@ def _format_legacy(findings: list[Finding], *, verbose: bool = False) -> tuple[l
         other_details: list[str] = []
         other_keys: list[str] = []
         for finding in file_findings:
-            match = _MISSING_HEADING_RE.match(finding.message)
-            if match:
-                headings.append(match.group(1))
+            if finding.heading:
+                headings.append(repr(finding.heading))
             else:
-                detail, key = _legacy_clause(finding.message)
+                detail = finding.detail or finding.message
+                key = finding.signature or detail
                 other_details.append(detail)
                 other_keys.append(key)
         detail_parts = list(other_details)
@@ -1547,7 +1550,9 @@ def cmd_check(args: argparse.Namespace) -> int:
 
     total = len(corpus.records)
     records_part = (
-        f"{total} record(s) ({legacy_records} legacy)" if legacy_records else f"{total} record(s)"
+        f"{total} record(s) ({legacy_records} exempted)"
+        if legacy_records
+        else f"{total} record(s)"
     )
     print(
         f"drs {_release()} ({_identity()}): {records_part}, "

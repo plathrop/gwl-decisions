@@ -108,7 +108,9 @@ Release identity: `74af23fdd750`.
 
 - **`drs.py check` separates `legacy_bodies` exemptions from warnings and groups them by deviation shape.**
   Legacy heading and filename exemptions now report under `legacy:` instead of
-  `warning:`, are tallied beside the record count (`N record(s) (M legacy)`)
+  `warning:`, are tallied beside the record count (`N record(s) (M exempted)`) —
+  counting records actively exercising an exemption, not conforming records
+  listed in `legacy_bodies` (which still trigger the `prune it` lint warning) —
   rather than in `warning(s)`, and collapse onto one line per shared deviation
   shape by default so actionable warnings are not buried on retrofitted corpora.
   Pass `--verbose` / `-v` to list each exempted record individually. Exit codes
