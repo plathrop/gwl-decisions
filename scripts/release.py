@@ -277,8 +277,13 @@ def manifest_of_tar(raw: bytes, prefix: str = "") -> dict[str, tuple[bool, str]]
                 if stream is None:
                     raise Refused(f"{member.name} has no contents in the archive")
                 manifest[prefix + member.name] = (bool(member.mode & 0o111), hashlib.sha256(stream.read()).hexdigest())
-    except tarfile.TarError as exc:
-        raise Refused(f"not a readable tar archive: {exc}") from None
+    except (tarfile.TarError, EOFError, OSError) as exc:
+        # `TarError` for something that is not an archive; `EOFError` for a gzip
+        # stream that ends early, which is what a truncated download looks like —
+        # the decompressor raises before tarfile ever sees a header. `OSError`
+        # covers a truncated read. All three are the same answer: this is not a
+        # file to be trusted with a comparison.
+        raise Refused(f"not a readable archive: {exc}") from None
     return manifest
 
 

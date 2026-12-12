@@ -5,6 +5,7 @@ a real origin and a signing key. These are the parts that are arithmetic on
 strings, so they run in milliseconds and a failure says which one.
 """
 
+import gzip
 import io
 import sys
 import tarfile
@@ -179,15 +180,13 @@ class Manifest(unittest.TestCase):
 
     def test_a_directory_outside_the_archive_is_refused(self):
         # Directory members carry no content, so validating only the files would
-        # leave the one entry that decides where everything after it lands.
+        # leave the one entry that decides where everything after it lands. The
+        # member is alone in the archive so the refusal can only come from it.
         raw = io.BytesIO()
         with tarfile.open(fileobj=raw, mode="w") as archive:
             info = tarfile.TarInfo("../outside/")
             info.type = tarfile.DIRTYPE
             archive.addfile(info)
-            info = tarfile.TarInfo("../outside/VERSION")
-            info.size = 0
-            archive.addfile(info, io.BytesIO(b""))
         with self.assertRaises(release.Refused):
             release.manifest_of_tar(raw.getvalue())
 
@@ -199,6 +198,19 @@ class Manifest(unittest.TestCase):
         raw = self.tar([("decisions/SKILL.md", 0o644, b"x" * 4096)])
         with self.assertRaises(release.Refused):
             release.manifest_of_tar(raw[:1024])
+
+    def test_a_truncated_gzip_is_refused(self):
+        # A truncated download is the case this has to survive. The decompressor
+        # raises `EOFError` before tarfile sees a header, so catching only
+        # `TarError` lets it out as a traceback. The content is chosen so the
+        # archive does not compress to less than the slices below, which would
+        # make this test pass by never truncating anything.
+        content = bytes(range(256)) * 16
+        compressed = gzip.compress(self.tar([("decisions/SKILL.md", 0o644, content)]), mtime=0)
+        self.assertGreater(len(compressed), 212)
+        for length in (20, 40, 212):
+            with self.assertRaises(release.Refused):
+                release.manifest_of_tar(compressed[:length])
 
 
 class Slug(unittest.TestCase):

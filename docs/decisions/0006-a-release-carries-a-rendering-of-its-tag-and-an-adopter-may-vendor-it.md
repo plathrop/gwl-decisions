@@ -76,9 +76,12 @@ decision it deferred.
    therefore carries no trust of its own, and an adopter never has to trust the
    archiver that produced it.
 3. **Rendering is deterministic.** Entries sorted, every timestamp the tagged
-   commit's, ownership `0/0` with no names, gzip header timestamp zero. Measured:
-   the same tag renders to the same sha256 a second later, from a different
-   umask, which `git archive` alone does not do.
+   commit's, ownership `0/0` with no names, modes normalized to `0755` for
+   directories and executables and `0644` otherwise, gzip header timestamp zero.
+   Measured: the same tag renders to the same sha256 a second later, and again
+   under a different `git config tar.umask`, which `git archive` alone does not
+   do — it takes its modes from that setting, so the same tag renders `0775/0664`
+   on one machine and `0700/0600` on another.
 4. **Verification compares content, not the archive.** Path, executable bit and
    bytes. Tar and gzip versions disagree about headers, and a check that only
    passes on the archiver that produced the file would fail on an adopter's
