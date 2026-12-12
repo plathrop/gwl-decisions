@@ -104,6 +104,46 @@ The release itself was verified before it was published — `release:push` ran t
 same assertions, all green — so this was a defect in the detector, not in the
 release.
 
+### 2026-12-12 — `git archive` is not reproducible, so the forge's archive is not verifiable
+
+Measured while adding a published asset (`DR-0006`), git 2.56.1, Fedora 43.
+
+`git archive --format=tar.gz --prefix=decisions/ 2026-12-10a:decisions`, run
+three times a second apart, produced three checksums:
+
+```
+a0dcd9d930d911d272a5df4cfd476278d6e4ee881e64b36553a488cd534c6d8c
+09a8a6956294c7e87ee0b121fd473783c874691371442fd0b34414a691df7db4
+dd7541e4ea3614dcd50b1b9d1a3f7a100b79975b95bdcbef6ba5c61e11cad3f7
+```
+
+The variance is in the **tar layer**, not in gzip: the same command with
+`--format=tar` and no compression produced three different values over three
+runs two seconds apart (`f6c780c4…`, `9ffac1ad…`, `eaa82072…`), while `gzip -n
+-9` over a fixed input file was identical on every run (`9ad821d1…`). `tar tvf`
+on the archive shows the *current* time as every entry's mtime.
+
+`SOURCE_DATE_EPOCH` does not fix it. With `SOURCE_DATE_EPOCH=$(git log -1
+--format=%ct 2026-12-10a)` — `1796940809` — three more runs produced three more
+values (`bc53eb80…`, `0a87a218…`, `284df69d…`) and `tar tvf` still showed the
+current time. So "a forge offers an archive per tag" is true and insufficient: a
+checksum over that archive cannot be verified by anyone, including the forge's
+own archive, a second later.
+
+What is reproducible: extracting the tag's subtree and re-packing it, sorted by
+name, with every mtime set to the tagged commit's, ownership `0/0` with no
+names, and gzip's header timestamp zero. Three runs two seconds apart with `tar
+--sort=name --mtime=@1796940809 --owner=0 --group=0 --numeric-owner` piped
+through `gzip -n -9` gave one value (`d82662d8…`), and the same build from a
+different umask (`077`) gave that value again rather than one reflecting the
+umask. That is what `release:build` does, through `tarfile` rather than the `tar`
+binary, so the flags are not a dependency.
+
+Consequence for the check: `release:verify-asset` compares **content** — path,
+executable bit, sha256 per file — and not the archive. Anything else would fail
+on an adopter's machine because their `tar` is a different version, which is not
+a fact about the release.
+
 ## Before this repository kept records
 
 Everything below this line was written for the `decisions` skill while it lived

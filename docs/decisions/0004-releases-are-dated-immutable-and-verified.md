@@ -6,7 +6,9 @@ date: "2026-12-10"
 authors: ["deepseek-v4.1-flash"]
 reviewers: ["Grey Lathrop"]
 status:
-  state: "Accepted"
+  state: "Amended"
+  by: "DR-0006"
+  date: "2026-12-12"
 supersedes: []
 ---
 
@@ -65,11 +67,15 @@ normative surface.**
    and is not is worse than no rule.
 5. The annotated tag message carries the release note's headline, so `git tag
    -n` is a table of contents.
-6. **A release publishes the tag and nothing else.** No release object, no
-   packaged artifact, no installer. A forge that offers an archive per tag
-   offers it; this repository neither builds it nor vouches for it. Whether
-   anything further is needed is distribution, which `DR-0003` leaves undecided
-   on purpose and which is its own decision, not made here.
+6. **A release publishes the tag, and one rendering of it.** *(Amended by
+   `DR-0006`, 2026-12-12. As decided, this clause read: a release publishes the
+   tag and nothing else — no release object, no packaged artifact, no installer —
+   with distribution left undecided by `DR-0003`.)* The release carries a tarball
+   of the skill tree at the tag, a `SHA256SUMS` and a build provenance
+   attestation. The tag stays the authority: the file is re-derivable from it and
+   `release:verify-asset` proves a given file is that tree, so the asset earns no
+   trust of its own. Adoption modes, the support window and the treatment of
+   forks are `DR-0006`'s.
 
 ### Identity of a copy
 

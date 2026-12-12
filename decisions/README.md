@@ -30,11 +30,9 @@ installed artifact carries no tests.
 
 ## Setup
 
-Install the skill wherever your harness looks for skills — `.agents/skills/decisions`
-is the portable location, and most harnesses also accept their own skills
-directory — then run the tool **from inside the repository whose records you are
-touching**. The records directory is discovered from the working directory, not
-from the script:
+Install it from a release, and run the tool **from inside the repository whose
+records you are touching** — whichever mode you installed it in. The records
+directory is discovered from the working directory, not from the script:
 
 ```bash
 cd /path/to/your/repo
@@ -47,10 +45,12 @@ The default records directory is `<repo root>/docs/decisions`, found by walking
 up from the current directory to the nearest `.git`; `--dir` overrides it and
 may go before or after the subcommand.
 
-Always run the installed skill's tool. Do not vendor a copy into the adopting
-repository, and do not invoke one checkout's tool against another checkout's
-records: an unversioned copy is a second implementation nobody maintains, and
-`drs.py --version` is how you say which one you ran.
+Run the tool you installed: the extraction of a release, unaltered. Committing
+that extraction into the adopting repository is supported and is called
+*vendored*; a copy you edit is a fork, which is yours to maintain and is not
+this protocol. Do not invoke one checkout's tool against another checkout's
+records — `drs.py --version` is how you say which one you ran, and a tool
+pointed at a corpus it did not come from cannot say what it was checked against.
 
 `new` reads the author from `git config user.name` unless you pass `--author`;
 reviewers are passed with repeated `--reviewer` flags, because a scaffold

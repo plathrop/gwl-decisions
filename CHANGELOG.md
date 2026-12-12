@@ -70,3 +70,34 @@ is small; the point is that the machinery cut it.
 Release identity: `da38be70fe96`.
 
 ## Unreleased
+
+A release now publishes a file, so an adopter who cannot clone has something to
+install. No format change: a corpus that passes `check` under the previous
+revision passes under this one.
+
+- **A release carries `decisions-<tag>.tar.gz`**, `SHA256SUMS`, and a build
+  provenance attestation. The tag stays the authority: the file is rendered from
+  it by `scripts/release.py build`, and `verify-asset` re-derives the tree from
+  the tag and compares. The rendering is deterministic — measured, because
+  `git archive` alone is not (see `EVIDENCE.md`).
+- **Two adoption modes, and the protocol names no directory.** Fetched (download
+  at check time, verify the checksum) and vendored (unpack into the repository
+  and commit it). Both say *wherever your harness looks for skills*, because a
+  harness's discovery rules must not decide the shape of a protocol meant for all
+  of them. A repository that adopts may name its own directory.
+- **Vendoring an unaltered extraction is supported; it is no longer prohibited.**
+  The old rule — do not vendor a copy, a repo-local fork is a second
+  implementation — was written when the tool could only be had by cloning a
+  monorepo at an arbitrary commit, so any copy really was unversioned. Releases
+  and the identity hash removed that premise. What is unsupported is a fork: a
+  tree you edit is your own, and its output is not this protocol's.
+- **Support window:** the last thirty days of releases, and never fewer than the
+  last three regardless of age. Older releases stay fetchable — a tag is immutable
+  and its asset with it — they are simply not supported. This is a support policy,
+  not retention: nothing is deleted.
+- **`2026-12-10` and `2026-12-10a` are deprecated releases.** Valid tags, signed
+  commits, on `main`; no asset, no attestation, and release immutability was
+  enabled after them.
+- **`scripts/release.py` gained `build` and `verify-asset`**, and a `Release`
+  workflow publishes on the tag and then runs the adopter's path against what it
+  published. `tests/adopter.sh` is that path and runs on its own.

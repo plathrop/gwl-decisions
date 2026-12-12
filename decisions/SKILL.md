@@ -486,9 +486,54 @@ The skill bundles one script, `scripts/drs.py` (Python 3.11+, standard
 library only), which operates on `<repo>/docs/decisions/` by default.
 
 The canonical tool is the one in the installed skill — invoke it by path from
-inside the repository being edited, and do not vendor a copy: a repo-local fork
-is a second implementation that has to be maintained deliberately, and an
-unversioned one is worse than no tool.
+inside the repository being edited. Install it from a release and leave it
+unaltered; see *Getting the skill* below for the two supported modes.
+
+What is supported is a **release**. A fork of this skill is yours to keep and
+yours to maintain, and it is not this protocol: a fork is a second
+implementation, nobody here can say what it does, and a record checked by one
+is not checked by this rule set. Nothing enforces that — it is a statement about
+what the tool's output means, not a check. Deciding to fork is the adopter's
+call.
+
+### Getting the skill
+
+A release publishes the tag and one asset: `decisions-<tag>.tar.gz`, the tree at
+`decisions/` as it stands at that tag, with a `SHA256SUMS` beside it and a build
+provenance attestation. The tag is the authority and the asset is a rendering of
+it; `scripts/release.py verify-asset <tag> <file>` in this repository re-derives
+the tree from the tag and compares, so the asset never has to be trusted on its
+own.
+
+Extract it wherever your harness looks for skills — `.agents/skills/` is the
+portable location, and many harnesses read their own directory too. This
+protocol does not know or care which, and it should not: transport is not the
+artifact, and a single harness's discovery rules must not decide the shape of a
+protocol meant for all of them (DR-0003).
+
+Two modes are supported, and they differ only in where the extraction lives:
+
+- **Fetched** — download the asset at check time, verify `SHA256SUMS`, and run
+  the tool from wherever you unpacked it. Nothing of this skill enters your
+  history.
+- **Vendored** — unpack the asset into the repository and commit it, in whatever
+  directory that repository installs skills to. The pin is the release, named in
+  the adopting record, and the committed tree is what a reviewer reads and what CI
+  runs. This is the mode that survives the network being unavailable, which is
+  what a rebuild-from-description repository cares about.
+
+An extraction of a release is not a fork, and committing one does not make it
+one: the files are the released bytes, `VERSION` names the release, and
+`drs.py --version` prints the identity hash of the rules it is running. Upgrade
+by replacing the directory whole, never by editing inside it. A tree that has
+been edited is a fork — supported by whoever edited it, which is no longer this
+protocol.
+
+Support window: the last thirty days of releases, and never fewer than the last
+three regardless of age. Older releases stay fetchable — a tag is immutable, and
+its asset with it — they are simply not supported.
+
+#### What the tool reports
 
 The tool reports two things, and they answer different questions. The
 **release** is what you pin: name it in the adopting record's References, or in

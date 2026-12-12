@@ -10,8 +10,9 @@ what a monorepo of skills cannot give it: releases an adopter can pin, a
 changelog that says what changed semantically, and a compatibility corpus that
 fails when the format moves.
 
-> **Status: pre-release.** There is no tag yet, so there is nothing to pin.
-> The scaffolding is being assembled in private; see [Releases](#releases).
+> **Status: released.** Every release carries one asset, `decisions-<tag>.tar.gz`.
+> The two tags from 2026-12-10 predate that and publish no file; they are
+> documented as deprecated below. See [Releases](#releases).
 
 ## What is here
 
@@ -36,19 +37,56 @@ repository runs the same thing every adopter runs.
 
 ## Install
 
-The artifact is a directory containing `SKILL.md`. Put it wherever your harness
-looks for skills — `.agents/skills/` is the portable location:
+Start from a release asset. `decisions-<tag>.tar.gz` is the `decisions/` tree as
+it stands at that tag, and nothing else from this repository.
+
+**Fetched** — take the asset wherever you need it and run the tool from there:
 
 ```bash
-git clone --branch <tag> https://github.com/plathrop/gwl-decisions /tmp/gwl-decisions
-mkdir -p ~/.agents/skills
-cp -r /tmp/gwl-decisions/decisions ~/.agents/skills/decisions
+gh release download <tag> --pattern 'decisions-*.tar.gz' --pattern SHA256SUMS
+sha256sum -c SHA256SUMS
+tar -xzf "decisions-<tag>.tar.gz" -C ~/.agents/skills
 ```
 
-Many harnesses also accept their own skills directory (for example
-`~/.pi/agent/skills/`), and a symlink from a checkout works if you are working
-on the skill itself. There is no package, no build, and no installation step
-beyond placing the directory: the artifact is the file tree at the tag.
+**Vendored** — unpack the same asset into a repository and commit it, in
+whichever directory that repository installs skills to:
+
+```bash
+gh release download <tag> --pattern 'decisions-*.tar.gz' --pattern SHA256SUMS
+sha256sum -c SHA256SUMS
+mkdir -p .agents/skills && tar -xzf "decisions-<tag>.tar.gz" -C .agents/skills
+git add .agents/skills/decisions
+```
+
+Vendored is what an adopter chooses when a check must survive the network being
+unavailable, which is what rebuild-from-description needs. Upgrade either mode
+by replacing the directory whole; never edit inside it.
+
+Extract to *wherever your harness looks for skills* — `.agents/skills/` is the
+portable location, and most harnesses also read their own directory
+(`~/.pi/agent/skills/`, `.pi/skills/`, `.claude/skills/`). This repository does
+not name one, deliberately: transport is not the artifact, and a single
+harness's discovery rules must not decide the shape of a protocol meant for all
+of them (DR-0003).
+
+What is supported is a release. A copy you edit is a fork: yours to keep, yours
+to maintain, and not this protocol.
+
+### Checking what you installed
+
+```bash
+sha256sum -c SHA256SUMS                                   # it is the published file
+gh attestation verify "decisions-<tag>.tar.gz" --repo plathrop/gwl-decisions
+python3 ~/.agents/skills/decisions/scripts/drs.py --version  # drs <tag>, identity <hash>
+```
+
+The checksum and the attestation say the file is the one that was published. To
+check that it is the *tree* at the tag, and not merely a file somebody uploaded,
+re-derive the tree from the tag and compare:
+
+```bash
+python3 scripts/release.py verify-asset <tag> "decisions-<tag>.tar.gz"
+```
 
 ## Use
 
@@ -82,10 +120,26 @@ practice rather than a requirement: the release rests on the commit signature an
 the frozen ref, and the tag signature is what a forge shows as verified.
 `release:verify` reports a missing one and does not refuse it.
 
-A release publishes **the tag and nothing else**: no release object, no packaged
-artifact, no installer. A forge that offers an archive per tag offers it; this
-repository neither builds it nor vouches for it. Whether anything further is
-needed is distribution, which is a separate decision.
+A release publishes the tag **and one rendering of it**: a `decisions-<tag>.tar.gz`
+asset, a `SHA256SUMS` beside it, and a build provenance attestation. The tag
+remains the authority — the asset is re-derivable from it, and
+`release:verify-asset` proves a given file is that tree — so the asset carries
+no trust of its own. It exists because an adopter who cannot clone otherwise has
+nothing to install.
+
+Release immutability is enabled on this repository, so a published asset and its
+tag cannot be modified or deleted. A mistake is repaired by another release,
+never by re-cutting one.
+
+**Support window:** the last thirty days of releases, and never fewer than the
+last three regardless of age. Older releases remain fetchable — a tag is
+immutable and its asset with it — they are simply not supported.
+
+**Deprecated releases:** `2026-12-10` and `2026-12-10a` predate release assets.
+Both are valid tags: annotated, a signed commit, on `main`. Neither publishes a
+file, neither carries an attestation, and release immutability was enabled after
+them — what protects them is the tag ruleset. Use them only if you have a
+reason; every later release is the better choice.
 
 ### Cutting a release
 
@@ -99,6 +153,16 @@ mise run release:preflight              # everything that must be true first
 mise run release:tag "the headline"     # annotated tag; the message is the headline
 mise run release:push                   # push, then confirm what origin has
 ```
+
+Pushing the tag is what publishes. The `Release` workflow verifies the tag
+again, renders the asset, attests its provenance, publishes the release as a
+draft and then publishes it, and finally runs the adopter's path against what
+it just published — download, checksum, extract, run, compare with the tag. A
+re-run refuses rather than modifying a release that exists.
+
+`mise run release:build 2026-12-10` renders the asset locally, into `dist/`,
+without publishing anything. It is the same code the workflow runs, so a release
+can be inspected before a tag is cut.
 
 `release:preflight` is the one that matters. It refuses on a dirty tree, off
 `main`, a `HEAD` that is not `origin/main`, a `VERSION` that is not a release
