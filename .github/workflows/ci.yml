@@ -69,6 +69,12 @@ jobs:
     # worse than one that reports nothing.
     name: adopter (published asset)
     runs-on: ubuntu-latest
+    # `attestations: read` is not part of the default token; without it the
+    # attestation check cannot run and step 7 would fail on a permission error
+    # rather than on the thing it is checking.
+    permissions:
+      contents: read
+      attestations: read
     steps:
       - uses: actions/checkout@v4
         with:

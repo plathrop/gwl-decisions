@@ -16,6 +16,8 @@ already decided).
 | `docs/decisions/` | This repository's record corpus, at the path the protocol defaults to. |
 | `tests/`          | The tool's suite, outside the skill so the artifact ships no tests.    |
 | `scripts/`        | Repository tooling: the release procedure (`mise run release:*`).      |
+| `.github/`        | The workflow that publishes a release, and the signing keys allowed.   |
+| `dist/`           | Where `release:build` renders the asset. Never committed.              |
 | `EVIDENCE.md`     | Measurements and incidents, dated and kept as written.                 |
 | `CHANGELOG.md`    | What each release changed for an adopter.                              |
 
@@ -85,6 +87,12 @@ The obligations in `decisions/SKILL.md` bind agents here. The mechanical ones:
 - `bash tests/release.sh` — the release procedure against a throwaway origin,
   with its own signing key: the happy path and every refusal that matters. It
   is why `scripts/release.py` can be trusted before the first real tag.
+- `bash tests/adopter.sh [tag]` — the adopter's path against a *published*
+  release: download, checksum, extract, run the tool from the installed copy,
+  scaffold and audit a corpus it has never seen, and compare the file with the
+  tag. It needs the network, so it is not part of `mise run check`; CI runs it in
+  the `adopter` job, and the `Release` workflow runs it after publishing. Before
+  the first release that carries an asset it says `skipped` and exits 0.
 - `dprint check` — formatting.
 - Any code change comes with a test. A bug fix comes with the test that
   reproduces it.
@@ -108,6 +116,15 @@ mise run release:tag "the headline"     # annotated tag, message = the headline
 mise run release:push                   # push, then confirm what origin has
 ```
 
+The tag push is the publish. `.github/workflows/release.yml` verifies the tag
+again, renders the asset, attests its provenance, creates the release as a draft,
+attaches `dist/decisions-<tag>.tar.gz` and `dist/SHA256SUMS`, publishes it, and
+then runs `tests/adopter.sh` against what it published. A release is published
+once: release immutability makes an asset final, so a re-run refuses instead of
+half-publishing. `mise run release:build <tag>` renders the asset locally into
+`dist/` without publishing, which is what a reviewer inspects before a tag is
+cut.
+
 `release:preflight` is the one that matters and it will tell you why it failed:
 clean tree, on `main`, `HEAD` equal to `origin/main`, a `VERSION` shaped like a
 release date and not older than the last one, a `CHANGELOG.md` section for it, a
@@ -122,6 +139,15 @@ job runs exactly that rather than restating it, so the detector cannot drift fro
 the procedure. `scripts/release.py` holds both; it is Python because the
 procedure is argument validation and string shapes around git, and the pure
 parts are unit-tested in `tests/test_release.py`.
+
+The asset has the same pair, and for the same reason. `release:build <tag>`
+renders `decisions/` at the tag into `dist/` — deterministically, including its
+file modes, which is what makes a published checksum mean something (`DR-0006`,
+and the measurements in `EVIDENCE.md`). `release:verify-asset <tag> <file>`
+re-derives the tree from the tag and compares path, executable bit and content.
+It does not compare the archive's bytes: tar and gzip versions disagree about
+headers, and a check that only passes on the archiver that produced the file fails
+on an adopter's machine for a reason unrelated to the release.
 
 Git workflow (worktrees, the local fast-forward merge protocol, signing) is
 governed by the user's global agent instructions, not restated here.

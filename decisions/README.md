@@ -23,7 +23,7 @@ ratifies with its own.
 | [`references/writing.md`](references/writing.md) | Depth for drafting: worked good/bad examples per section, how to write a summary line and a rubric record, how to write an amendment justification.                      |
 | [`assets/template`](assets/template)             | What `drs.py new` copies. Deliberately extensionless: a markdown formatter would rewrite its `{{placeholder}}` substitutions and `new` would silently stop substituting. |
 | [`scripts/drs.py`](scripts/drs.py)               | `new`, `index`, `check`. Python 3.11+, standard library only.                                                                                                            |
-| [`VERSION`](VERSION)                             | The release this copy came from. Read by `drs.py --version`; asserted against the tag by this repository's CI.                                                           |
+| [`VERSION`](VERSION)                             | The release this copy came from. Read by `drs.py --version`; asserted against the tag by the upstream repository's CI.                                                   |
 
 The test suite lives outside the skill, at [`../tests`](../tests), so the
 installed artifact carries no tests.

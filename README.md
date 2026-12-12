@@ -43,8 +43,10 @@ it stands at that tag, and nothing else from this repository.
 **Fetched** — take the asset wherever you need it and run the tool from there:
 
 ```bash
-gh release download <tag> --pattern 'decisions-*.tar.gz' --pattern SHA256SUMS
+gh release download <tag> --repo plathrop/gwl-decisions \
+    --pattern 'decisions-*.tar.gz' --pattern SHA256SUMS
 sha256sum -c SHA256SUMS
+mkdir -p ~/.agents/skills
 tar -xzf "decisions-<tag>.tar.gz" -C ~/.agents/skills
 ```
 
@@ -52,11 +54,15 @@ tar -xzf "decisions-<tag>.tar.gz" -C ~/.agents/skills
 whichever directory that repository installs skills to:
 
 ```bash
-gh release download <tag> --pattern 'decisions-*.tar.gz' --pattern SHA256SUMS
+gh release download <tag> --repo plathrop/gwl-decisions \
+    --pattern 'decisions-*.tar.gz' --pattern SHA256SUMS
 sha256sum -c SHA256SUMS
 mkdir -p .agents/skills && tar -xzf "decisions-<tag>.tar.gz" -C .agents/skills
 git add .agents/skills/decisions
 ```
+
+`--repo` matters: run without it inside an adopting repository and `gh` looks
+for the release in *that* repository.
 
 Vendored is what an adopter chooses when a check must survive the network being
 unavailable, which is what rebuild-from-description needs. Upgrade either mode
@@ -82,10 +88,12 @@ python3 ~/.agents/skills/decisions/scripts/drs.py --version  # drs <tag>, identi
 
 The checksum and the attestation say the file is the one that was published. To
 check that it is the *tree* at the tag, and not merely a file somebody uploaded,
-re-derive the tree from the tag and compare:
+re-derive the tree from the tag and compare — this runs from a clone of
+`gwl-decisions`, not from the installed copy:
 
 ```bash
-python3 scripts/release.py verify-asset <tag> "decisions-<tag>.tar.gz"
+git clone https://github.com/plathrop/gwl-decisions /tmp/gwl-decisions
+python3 /tmp/gwl-decisions/scripts/release.py verify-asset <tag> "decisions-<tag>.tar.gz"
 ```
 
 ## Use
@@ -155,10 +163,10 @@ mise run release:push                   # push, then confirm what origin has
 ```
 
 Pushing the tag is what publishes. The `Release` workflow verifies the tag
-again, renders the asset, attests its provenance, publishes the release as a
-draft and then publishes it, and finally runs the adopter's path against what
-it just published — download, checksum, extract, run, compare with the tag. A
-re-run refuses rather than modifying a release that exists.
+again, renders the asset, attests its provenance, creates the release as a
+draft, attaches the files, publishes it, and finally runs the adopter's path
+against what it just published — download, checksum, extract, run, compare with
+the tag. A re-run refuses rather than modifying a release that exists.
 
 `mise run release:build 2026-12-10` renders the asset locally, into `dist/`,
 without publishing anything. It is the same code the workflow runs, so a release

@@ -41,7 +41,7 @@ import re
 import subprocess
 import sys
 import tarfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REPO = Path(__file__).resolve().parent.parent
 VERSION = REPO / "decisions" / "VERSION"
@@ -202,16 +202,50 @@ def asset_name(tag: str) -> str:
     return f"decisions-{tag}.tar.gz"
 
 
+def slug_from_url(url: str) -> str:
+    """`owner/repo` from a git remote URL, in either shape."""
+    url = re.sub(r"\.git$", "", url.strip().rstrip("/"))
+    tail = url.split("://", 1)[1] if "://" in url else url.rsplit(":", 1)[-1]
+    parts = [part for part in tail.split("/") if part]
+    return "/".join(parts[-2:]) if len(parts) >= 2 else "owner/repo"
+
+
 def repo_slug() -> str:
     """`owner/repo` from origin, for the verify instructions in the release notes."""
-    url = run("git", "remote", "get-url", "origin")
-    slug = re.sub(r"\.git$", "", url.rstrip("/")).split(":")[-1].split("/")[-2:]
-    return "/".join(slug) if len(slug) == 2 else "owner/repo"
+    return slug_from_url(run("git", "remote", "get-url", "origin"))
 
 
 def skill_tree(ref: str) -> bytes:
     """`git archive` of the skill subtree at `ref`: uncompressed, unprefixed."""
     return run_bytes("git", "archive", "--format=tar", f"{ref}:decisions")
+
+
+def require_contained(name: str) -> None:
+    """A member's path stays inside the directory the archive is unpacked into.
+
+    Checked on directories as well as files. An installation extracts over a
+    skills directory, so a member called `../something` writes outside it, and
+    skipping directory members without looking at their names would let one
+    through unexamined.
+    """
+    path = PurePosixPath(name)
+    if path.is_absolute() or ".." in path.parts:
+        raise Refused(
+            f"{name} does not stay inside the archive; an installed skill is a directory and its contents"
+        )
+
+
+def archive_mode(member: tarfile.TarInfo) -> int:
+    """The mode a rendered entry gets, independent of the archiver's umask.
+
+    `git archive` records modes according to `git config tar.umask`, which is
+    ambient: the same tag renders 0775/0664 on one machine and 0700/0600 on
+    another. A published checksum cannot depend on which machine rendered it, so
+    the mode is decided here instead of inherited.
+    """
+    if member.isdir() or member.mode & 0o111:
+        return 0o755
+    return 0o644
 
 
 def manifest_of_tar(raw: bytes, prefix: str = "") -> dict[str, tuple[bool, str]]:
@@ -223,18 +257,28 @@ def manifest_of_tar(raw: bytes, prefix: str = "") -> dict[str, tuple[bool, str]]
     to an adopter. What can change what runs is a path, a bit, and a byte.
     """
     manifest: dict[str, tuple[bool, str]] = {}
-    with tarfile.open(fileobj=io.BytesIO(raw), mode="r") as archive:
-        for member in archive.getmembers():
-            if member.isdir():
-                continue
-            if not member.isfile():
-                raise Refused(
-                    f"{member.name} is not a regular file; an installed skill is files and directories only"
-                )
-            stream = archive.extractfile(member)
-            if stream is None:
-                raise Refused(f"{member.name} has no contents in the archive")
-            manifest[prefix + member.name] = (bool(member.mode & 0o111), hashlib.sha256(stream.read()).hexdigest())
+    seen: set[str] = set()
+    try:
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r") as archive:
+            for member in archive.getmembers():
+                require_contained(member.name)
+                if member.name in seen:
+                    # Last-one-wins is how an archive hides a second copy of a file
+                    # behind the first: what gets extracted is not what was compared.
+                    raise Refused(f"{member.name} appears twice in the archive; an installation has one of each path")
+                seen.add(member.name)
+                if member.isdir():
+                    continue
+                if not member.isfile():
+                    raise Refused(
+                        f"{member.name} is not a regular file; an installed skill is files and directories only"
+                    )
+                stream = archive.extractfile(member)
+                if stream is None:
+                    raise Refused(f"{member.name} has no contents in the archive")
+                manifest[prefix + member.name] = (bool(member.mode & 0o111), hashlib.sha256(stream.read()).hexdigest())
+    except tarfile.TarError as exc:
+        raise Refused(f"not a readable tar archive: {exc}") from None
     return manifest
 
 
@@ -516,47 +560,50 @@ def cmd_push() -> int:
 
 
 def build_asset(tag: str) -> Path:
-    """Render `tag` into `dist/`, deterministically.
+    """Render `tag` into `dist/`.
 
     The tag is the authority; this is a rendering of it, so the rendering has to
     be reproducible or the checksum it is published with means nothing.
-    Everything that would otherwise vary is pinned: entries are sorted, every
-    timestamp is the tagged commit's, ownership is 0/0 with no names, and gzip's
-    header timestamp is zero.
 
-    `git archive` alone does not get there. It stamps entries with the *current*
-    time, and `SOURCE_DATE_EPOCH` does not change that (measured on git 2.56.1),
-    so the same tag archives to a different sha256 a second later. Re-packing
-    through `tarfile` is what makes the timestamps ours to fix.
+    `git archive` gets close and is not enough, for two measured reasons
+    (`EVIDENCE.md`). Archive a *tree* — `git archive <tag>:decisions` — and it is
+    not stable even on one machine: a tree carries no commit timestamp, so git
+    stamps every entry with the current time and `SOURCE_DATE_EPOCH` does not
+    change that. Archive a *commit* with a pathspec and it is stable across runs,
+    but the modes it records come from `git config tar.umask`, which is ambient —
+    the same tag renders 0775/0664 on one machine and 0700/0600 on another.
+
+    Re-packing through `tarfile` is what makes those ours to fix, so the bytes do
+    not depend on whose git config rendered them.
     """
     epoch = int(run("git", "log", "-1", "--format=%ct", f"refs/tags/{tag}^{{commit}}"))
-    source = tarfile.open(fileobj=io.BytesIO(skill_tree(tag)), mode="r")
 
     tar = io.BytesIO()
-    with tarfile.open(fileobj=tar, mode="w", format=tarfile.PAX_FORMAT) as rendered:
-        root = tarfile.TarInfo("decisions")
-        root.type = tarfile.DIRTYPE
-        root.mode = 0o755
-        root.mtime = epoch
-        rendered.addfile(root)
+    with tarfile.open(fileobj=io.BytesIO(skill_tree(tag)), mode="r") as source:
+        with tarfile.open(fileobj=tar, mode="w", format=tarfile.PAX_FORMAT) as rendered:
+            root = tarfile.TarInfo("decisions")
+            root.type = tarfile.DIRTYPE
+            root.mode = 0o755
+            root.mtime = epoch
+            rendered.addfile(root)
 
-        for member in sorted(source.getmembers(), key=lambda entry: entry.name):
-            info = tarfile.TarInfo(f"decisions/{member.name}")
-            info.mode = member.mode
-            info.mtime = epoch
-            if member.isdir():
-                info.type = tarfile.DIRTYPE
-                rendered.addfile(info)
-                continue
-            if not member.isfile():
-                raise Refused(
-                    f"{member.name} is not a regular file; an installed skill is files and directories only"
-                )
-            stream = source.extractfile(member)
-            if stream is None:
-                raise Refused(f"{member.name} has no contents at {tag}")
-            info.size = member.size
-            rendered.addfile(info, stream)
+            for member in sorted(source.getmembers(), key=lambda entry: entry.name):
+                info = tarfile.TarInfo(f"decisions/{member.name}")
+                info.mode = archive_mode(member)
+                info.mtime = epoch
+                if member.isdir():
+                    info.type = tarfile.DIRTYPE
+                    rendered.addfile(info)
+                    continue
+                if not member.isfile():
+                    raise Refused(
+                        f"{member.name} is not a regular file; an installed skill is files and directories only"
+                    )
+                stream = source.extractfile(member)
+                if stream is None:
+                    raise Refused(f"{member.name} has no contents at {tag}")
+                info.size = member.size
+                rendered.addfile(info, stream)
 
     DIST.mkdir(exist_ok=True)
     path = DIST / asset_name(tag)
@@ -569,12 +616,17 @@ def build_asset(tag: str) -> Path:
 
 
 def release_notes(tag: str, name: str, digest: str) -> str:
-    """The release body: what changed, what the file is, and how to check it."""
+    """The release body: what changed, what the file is, and how to check it.
+
+    Everything comes from the tag, not the checkout: `build` is run against
+    historical tags as well as the newest, and a release note that described the
+    working tree would describe the wrong release.
+    """
     slug = repo_slug()
     return f"""
 ## What changed
 
-{changelog_section(CHANGELOG.read_text(encoding="utf-8"), tag)}
+{changelog_section(changelog_at(tag), tag)}
 ## The asset
 
 `{name}` is the skill directory as it stands at tag `{tag}` — the tree, and
@@ -594,9 +646,13 @@ git clone --branch {tag} https://github.com/{slug} /tmp/gwl-decisions
 python3 /tmp/gwl-decisions/scripts/release.py verify-asset {tag} {name}
 ```
 
-The last one rebuilds the tree from the tag and compares it with this file, so
-it needs no trust in how the archive was produced. It reports the same thing
-`--version` reports from inside the installed copy:
+The last one rebuilds the tree from the tag and compares it with this file —
+path, executable bit and content, not the archive's bytes — so it holds whatever
+archiver produced the file. It runs from a clone of the upstream repository and
+reports how many files it compared.
+
+The installed copy answers the other question, of which release and which rules
+it carries:
 
 ```
 python3 decisions/scripts/drs.py --version
@@ -604,10 +660,10 @@ python3 decisions/scripts/drs.py --version
 
 ## Installing it
 
-Extract it wherever your harness looks for skills, and read
-`decisions/README.md` in this repository for both supported modes: vendored
-(commit the extraction) and fetched (download at check time). What is supported
-is a release. A fork is yours to keep and yours to maintain.
+Extract it wherever your harness looks for skills. The upstream repository's
+`decisions/README.md` describes both supported modes: vendored (commit the
+extraction) and fetched (download at check time). What is supported is a
+release. A fork is yours to keep and yours to maintain.
 """
 
 
@@ -620,7 +676,7 @@ def cmd_build(tag: str) -> int:
     if manifest_of_tar(path.read_bytes()) != tree_manifest(tag):
         raise Refused("the file just rendered is not the tree at the tag; that is a defect in build, not in the release")
     ok("the asset is the tree at the tag")
-    print(f"  next: gh release create {tag} --draft, attach dist/{path.name} and dist/SHA256SUMS, publish")
+    print(f"  next: commit and push tag {tag}; the Release workflow renders and publishes it")
     return 0
 
 

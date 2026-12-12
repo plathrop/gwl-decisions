@@ -78,8 +78,8 @@ revision passes under this one.
 - **A release carries `decisions-<tag>.tar.gz`**, `SHA256SUMS`, and a build
   provenance attestation. The tag stays the authority: the file is rendered from
   it by `scripts/release.py build`, and `verify-asset` re-derives the tree from
-  the tag and compares. The rendering is deterministic — measured, because
-  `git archive` alone is not (see `EVIDENCE.md`).
+  the tag and compares. The rendering is deterministic, including its file modes,
+  which `git archive` alone does not give (`EVIDENCE.md`).
 - **Two adoption modes, and the protocol names no directory.** Fetched (download
   at check time, verify the checksum) and vendored (unpack into the repository
   and commit it). Both say *wherever your harness looks for skills*, because a

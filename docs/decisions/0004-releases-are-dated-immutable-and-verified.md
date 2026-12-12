@@ -104,11 +104,17 @@ normative surface.**
   point: the two facts are independent and are reported independently.
 - `VERSION`, the tag, and the changelog entry are three things that must agree
   at release time, and CI is where they are made to. This is a release
-  *check*, not a release *build*: the artifact remains the file tree at the
-  tag, and nothing is inserted into it.
+  *check*, not a release *build*: nothing is inserted into the file tree at the
+  tag. *(Amended by `DR-0006`: a release also carries a rendering of that tree,
+  made from the tag by `build` and verified against it by `verify-asset`. The
+  check half is unchanged — the rendering is compared with the tree, never folded
+  into it.)*
 - Nothing but a ref is published, so a consumer that cannot clone has to be
   handed a URL. That is a real limitation, and it belongs to the distribution
   question rather than to this record, which does not pretend it is solved.
+  *(Amended by `DR-0006`: distribution is decided, and a release publishes a
+  rendering of the tag alongside it. A consumer that cannot clone has a file to
+  fetch, and the limitation this bullet named is closed.)*
 - Immutable tags are a cost when a release is genuinely wrong: the repair is a
   new release, which is more work than amending a tag and much cheaper for
   everyone downstream.

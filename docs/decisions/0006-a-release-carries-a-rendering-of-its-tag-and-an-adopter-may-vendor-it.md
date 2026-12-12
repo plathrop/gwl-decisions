@@ -4,7 +4,7 @@ title: "A release carries a rendering of its tag, and an adopter may vendor it"
 summary: "A release publishes the skill at its tag as a tarball, re-derivable from it; vendoring that extraction is supported, forking is not."
 date: "2026-12-12"
 authors: ["deepseek-v4.1-flash"]
-reviewers: ["Grey Lathrop"]
+reviewers: []
 status:
   state: "Accepted"
 supersedes: []
@@ -37,16 +37,34 @@ prohibition changed; the sentence did not.
 
 Two measurements shaped the rest. A forge's per-tag source archive is the *whole
 repository* — records, tests, evidence — so extracting it does not give an
-adopter the artifact, it gives them a second copy of this repository. And `git
-archive` is not reproducible: the same tag archived to three different sha256
-values three seconds apart, and `SOURCE_DATE_EPOCH` does not change that (git
-2.56.1). A published checksum over a rendering that is not reproducible is a
-checksum over nothing.
+adopter the artifact, it gives them a second copy of this repository. And archive
+output is a function of the machine that produced it rather than of the tag:
+`git archive` of a tree stamps every entry with the current time, and of a commit
+it is stable across runs but takes its modes from `git config tar.umask`, so the
+same tag renders differently on two machines (`EVIDENCE.md`). A published checksum
+over a rendering nobody can reproduce is a checksum over nothing.
 
 ## Decision
 
 **A release publishes the tag, and one rendering of it. An unaltered extraction
 of that rendering is an installation; an edited one is a fork.**
+
+This **amends `DR-0004`**: clause 6 there said a release publishes the tag and
+nothing else, no release object, no packaged artifact, no installer. What replaces
+it is the asset described below — a tarball of the skill at the tag, its checksums
+and a build provenance attestation — and the two Consequences of `DR-0004` that
+followed from it (`this is a release check, not a release build`, and `nothing but
+a ref is published, so a consumer that cannot clone has to be handed a URL`) are
+amended with it. Everything else in that record stands: the tag is still what an
+adopter pins, still immutable, still cut only after `verify` has checked the
+commit's signature and its place on `main`.
+
+It is an amendment and not a supersession because clause 6 was a scope statement,
+not a prohibition: it ended by saying distribution "is its own decision, not made
+here", and `DR-0004`'s own Consequences placed the clone-only limitation "in the
+distribution question rather than in this record, which does not pretend it is
+solved". A reader of that record learns that artifacts were undecided. This is the
+decision it deferred.
 
 ### The asset
 
@@ -112,10 +130,12 @@ of that rendering is an installation; an edited one is a fork.**
   Nothing detects that, and nothing can: the record is prose. The mitigation is
   habit — the release named in the record and the `VERSION` inside the tree are
   the same fact written twice, and upgrading one means upgrading both.
-- `DR-0004` recorded a `drs.py` hash in its references as evidence of what ran.
-  That hash stays, and does not become wrong: it says what ran, not what should
-  run now. New records name the release instead, which is what the pin always
-  meant.
+- `DR-0006` records a false trail worth closing: before releases existed, the
+  only way to pin a tool was to write a content hash into a record's prose, which
+  is what flint did and what `DR-0003` records as the reason releases were needed.
+  Such a hash goes stale in silence and names no rule set. A release is what gets
+  pinned now; an identity hash stays in the records that already carry one, as
+  evidence of what ran, and does not become wrong when a later release changes it.
 
 ## Alternatives Considered
 
@@ -170,10 +190,14 @@ fragile and it produced no artifact anyone could point at.
   not decide it.
 - `DR-0004` — releases, immutability, and the identity hash this record builds
   on; amended here at clause 6.
-- `CHANGELOG.md` — the release that carries the first asset.
-- `EVIDENCE.md` — the `git archive` measurements: three checksums a second apart,
-  `SOURCE_DATE_EPOCH` ignored on 2.56.1.
-- the gwl-systems tracker, `GWLS-quvfjb` — the cross-repo checkout failing on a
-  visibility change, which is the failure this is partly a response to.
+- [`CHANGELOG.md`](../../CHANGELOG.md) — the release that carries the first asset,
+  and what changed for an adopter.
+- [`EVIDENCE.md`](../../EVIDENCE.md) — the `git archive` measurements: tree versus
+  commit invocation, and the modes following `tar.umask`.
+- [`scripts/release.py`](../../scripts/release.py) — `build` and `verify-asset`,
+  the pair this record's rendering claim rests on.
+- the [gwl-systems](https://github.com/plathrop/gwl-systems) tracker,
+  `GWLS-quvfjb` — the cross-repo checkout failing on a visibility change, which is
+  the failure this is partly a response to.
 - this repository's tracker, `DRS-mldfrn` (distribution) and `DRS-tp184n` (the
   adopter-shaped CI job).

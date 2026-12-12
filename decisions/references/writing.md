@@ -149,6 +149,46 @@ replaced it. Keep it short and mechanical:
 That last sentence is the one that does the work: it states why this is an
 amendment and not a supersession, in the terms the protocol uses.
 
+### When the clause reads like a prohibition
+
+The hard case is a clause that forbids something nobody had built yet. It may be
+a decision, or it may be a scope note saying "not here" — and both are written
+with the same confidence, which is why a reader can be sure and still be wrong.
+Read the record's own edges before deciding: a clause that defers a question
+usually says so in the clause itself, or in a Consequence that calls the
+limitation someone else's to solve.
+
+> **Deferred.** "A release publishes the tag and nothing else. … Whether anything
+> further is needed is distribution, which is undecided on purpose and is its own
+> decision, not made here." A Consequence adds: "that is a real limitation, and it
+> belongs to the distribution question rather than to this record."
+>
+> **Decided.** "A release publishes the tag and nothing else. No artifact is ever
+> published: an artifact is a second source of truth, and this repository will not
+> have one."
+
+The first is an amendment when the deferred decision is later made — the reader
+was told the question was open, so answering it changes nothing they were told to
+do. The second is a supersession, because the reader was told what never to do and
+is now told to do it.
+
+The test is the protocol's, applied to the text rather than to the change: **did
+the record leave the reader able to make this decision, or take it away from
+them?** When a clause does both — forbids one form and defers another — amend, and
+say in the justifying record which sentence moved and why the rest stands.
+
+Two obligations make that safe:
+
+- **Reconcile the whole record, not the clause.** A deferred limitation leaves
+  traces in the Consequences. If one of them now contradicts the amended clause,
+  amend it in the same change: a record that says "nothing is ever published" in
+  one bullet and "a release publishes a tarball" in another cannot be read
+  honestly, and the contradiction is exactly what a later reader quotes back.
+- **State the deferral as a fact about the old text.** "This is an amendment
+  because the clause deferred the question" is a claim a reader has to be able to
+  check, so quote the sentence that defers it. A justification that only asserts
+  the change was small invites the next reader to re-open it.
+
 ## Superseding
 
 The new record has to carry the old position in its Alternatives, because the

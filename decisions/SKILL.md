@@ -501,15 +501,15 @@ call.
 A release publishes the tag and one asset: `decisions-<tag>.tar.gz`, the tree at
 `decisions/` as it stands at that tag, with a `SHA256SUMS` beside it and a build
 provenance attestation. The tag is the authority and the asset is a rendering of
-it; `scripts/release.py verify-asset <tag> <file>` in this repository re-derives
-the tree from the tag and compares, so the asset never has to be trusted on its
-own.
+it; `scripts/release.py verify-asset <tag> <file>`, run from a clone of the
+upstream repository, re-derives the tree from the tag and compares, so the asset
+never has to be trusted on its own.
 
 Extract it wherever your harness looks for skills — `.agents/skills/` is the
 portable location, and many harnesses read their own directory too. This
-protocol does not know or care which, and it should not: transport is not the
+protocol does not know or care which, and should not: transport is not the
 artifact, and a single harness's discovery rules must not decide the shape of a
-protocol meant for all of them (DR-0003).
+protocol meant for all of them.
 
 Two modes are supported, and they differ only in where the extraction lives:
 
@@ -520,7 +520,7 @@ Two modes are supported, and they differ only in where the extraction lives:
   directory that repository installs skills to. The pin is the release, named in
   the adopting record, and the committed tree is what a reviewer reads and what CI
   runs. This is the mode that survives the network being unavailable, which is
-  what a rebuild-from-description repository cares about.
+  what a repository that must be rebuildable offline cares about.
 
 An extraction of a release is not a fork, and committing one does not make it
 one: the files are the released bytes, `VERSION` names the release, and

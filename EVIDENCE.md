@@ -104,12 +104,14 @@ The release itself was verified before it was published — `release:push` ran t
 same assertions, all green — so this was a defect in the detector, not in the
 release.
 
-### 2026-12-12 — `git archive` is not reproducible, so the forge's archive is not verifiable
+### 2026-12-12 — what `git archive` makes reproducible, and what it does not
 
-Measured while adding a published asset (`DR-0006`), git 2.56.1, Fedora 43.
+Measured while adding a published asset (`DR-0006`), git 2.56.1, Fedora 43. Two
+invocations that look equivalent are not, and the difference decides whether a
+published checksum means anything.
 
-`git archive --format=tar.gz --prefix=decisions/ 2026-12-10a:decisions`, run
-three times a second apart, produced three checksums:
+**A tree is not a commit.** `git archive --format=tar.gz --prefix=decisions/
+2026-12-10a:decisions` produced three different checksums a second apart:
 
 ```
 a0dcd9d930d911d272a5df4cfd476278d6e4ee881e64b36553a488cd534c6d8c
@@ -117,32 +119,54 @@ a0dcd9d930d911d272a5df4cfd476278d6e4ee881e64b36553a488cd534c6d8c
 dd7541e4ea3614dcd50b1b9d1a3f7a100b79975b95bdcbef6ba5c61e11cad3f7
 ```
 
-The variance is in the **tar layer**, not in gzip: the same command with
-`--format=tar` and no compression produced three different values over three
-runs two seconds apart (`f6c780c4…`, `9ffac1ad…`, `eaa82072…`), while `gzip -n
--9` over a fixed input file was identical on every run (`9ad821d1…`). `tar tvf`
-on the archive shows the *current* time as every entry's mtime.
+A tree object carries no commit timestamp, so git stamps every entry with the
+current time; `tar tvf` shows that time, not `2026-12-10 17:13`. The variance is
+in the **tar layer**, not in gzip: the same command with `--format=tar` produced
+three different values over three runs two seconds apart (`f6c780c4…`,
+`9ffac1ad…`, `eaa82072…`), while `gzip -n -9` over a fixed input file was
+identical on every run (`9ad821d1…`).
 
-`SOURCE_DATE_EPOCH` does not fix it. With `SOURCE_DATE_EPOCH=$(git log -1
---format=%ct 2026-12-10a)` — `1796940809` — three more runs produced three more
-values (`bc53eb80…`, `0a87a218…`, `284df69d…`) and `tar tvf` still showed the
-current time. So "a forge offers an archive per tag" is true and insufficient: a
-checksum over that archive cannot be verified by anyone, including the forge's
-own archive, a second later.
+`SOURCE_DATE_EPOCH` does not fix it. With `SOURCE_DATE_EPOCH=1796940809` — the
+tagged commit's own timestamp — three more runs produced three more values
+(`bc53eb80…`, `0a87a218…`, `284df69d…`), and the headers still showed the current
+time.
 
-What is reproducible: extracting the tag's subtree and re-packing it, sorted by
-name, with every mtime set to the tagged commit's, ownership `0/0` with no
-names, and gzip's header timestamp zero. Three runs two seconds apart with `tar
---sort=name --mtime=@1796940809 --owner=0 --group=0 --numeric-owner` piped
-through `gzip -n -9` gave one value (`d82662d8…`), and the same build from a
-different umask (`077`) gave that value again rather than one reflecting the
-umask. That is what `release:build` does, through `tarfile` rather than the `tar`
-binary, so the flags are not a dependency.
+**A commit with a pathspec is stable.** `git archive --format=tar 2026-12-10a
+decisions`, three runs two seconds apart:
 
-Consequence for the check: `release:verify-asset` compares **content** — path,
-executable bit, sha256 per file — and not the archive. Anything else would fail
-on an adopter's machine because their `tar` is a different version, which is not
-a fact about the release.
+```
+1cf00f4b60c99288ace5d68837730b587240fd7e5c54df9462a350ea3501332c
+1cf00f4b60c99288ace5d68837730b587240fd7e5c54df9462a350ea3501332c
+1cf00f4b60c99288ace5d68837730b587240fd7e5c54df9462a350ea3501332c
+```
+
+The headers show the commit time (`2026-12-10 17:13`). So the earlier reading —
+that `git archive` cannot be reproducible at all — was wrong: it is reproducible
+per invocation shape, and the tree form is the one that is not.
+
+**But the modes follow an ambient config, not the tag.** The same stable
+invocation, under two values of `git config tar.umask`:
+
+```
+tar.umask = 002   1cf00f4b60c99…   drwxrwxr-x, -rw-rw-r--   (0775, 0664)
+tar.umask = 077   c148b7333990b…   drwx------, -rw-------   (0700, 0600)
+```
+
+The process umask is not the variable — `tar.umask` is. So a published archive
+built by `git archive` is a function of the builder's git configuration, and two
+machines rendering the same tag publish different checksums for the same tree.
+
+**What `scripts/release.py build` renders instead**, for tag `2026-12-10a`, three
+times — a second apart, and once with `git config tar.umask 077` set:
+
+```
+e7a62f7b127733327def7bff44e9b4b7fb2e84a268e7c5bb20971167b8a80756   (all three)
+```
+
+Entries sorted, every mtime the tagged commit's, ownership `0/0` with no names,
+modes normalized to `0755` for directories and executables and `0644` otherwise,
+gzip header timestamp zero. The modes in the rendered archive read `drwxr-xr-x`
+and `-rw-r--r--` under either setting.
 
 ## Before this repository kept records
 

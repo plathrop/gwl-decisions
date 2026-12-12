@@ -153,10 +153,13 @@ release verify "$first" >/dev/null
 ok "verify accepts the published tag"
 
 # The asset is a rendering of the tag, so the same tag has to render to the same
-# bytes twice, and what it renders has to be the tree. `git archive` alone is
-# neither: it stamps entries with the current time (and SOURCE_DATE_EPOCH does
-# not change that, measured on git 2.56.1), which is why build re-packs through
-# tarfile instead of publishing archive output.
+# bytes twice, and what it renders has to be the tree. `git archive` is close and
+# not enough, measured: archive a *tree* (`tag:path`) and git has no commit
+# timestamp to use, so it stamps every entry with the current time; archive a
+# *commit* with a pathspec and it is stable, but the modes it records follow
+# `git config tar.umask`, so the same tag renders differently on two machines.
+# Both are why build re-packs through tarfile instead of publishing archive
+# output, and both are checked below.
 release build "$first" >/dev/null
 first_sum="$(sha256sum "dist/decisions-$first.tar.gz" | cut -d' ' -f1)"
 sleep 1
@@ -164,6 +167,14 @@ release build "$first" >/dev/null
 [ "$first_sum" = "$(sha256sum "dist/decisions-$first.tar.gz" | cut -d' ' -f1)" ] ||
     fail "build is not reproducible a second later"
 ok "the asset renders identically a second later"
+
+# A published checksum cannot depend on whose git config produced the file.
+git config tar.umask 077
+release build "$first" >/dev/null
+[ "$first_sum" = "$(sha256sum "dist/decisions-$first.tar.gz" | cut -d' ' -f1)" ] ||
+    fail "build depends on the renderer's git config tar.umask"
+git config --unset tar.umask
+ok "the asset does not depend on the renderer's tar.umask"
 
 release verify-asset "$first" "dist/decisions-$first.tar.gz" >/dev/null
 ok "verify-asset accepts the rendered asset"

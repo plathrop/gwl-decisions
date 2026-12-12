@@ -166,6 +166,61 @@ class Manifest(unittest.TestCase):
         with self.assertRaises(release.Refused):
             release.manifest_of_tar(raw.getvalue())
 
+    def test_a_duplicate_path_is_refused(self):
+        # Last-one-wins is how an archive hides a second copy behind the first:
+        # what an installation extracts is then not what was compared.
+        with self.assertRaises(release.Refused):
+            release.manifest_of_tar(self.tar([("decisions/VERSION", 0o644, b"a"), ("decisions/VERSION", 0o644, b"b")]))
+
+    def test_a_path_outside_the_archive_is_refused(self):
+        for name in ("../outside", "decisions/../../outside", "/etc/passwd"):
+            with self.assertRaises(release.Refused):
+                release.manifest_of_tar(self.tar([(name, 0o644, b"")]))
+
+    def test_a_directory_outside_the_archive_is_refused(self):
+        # Directory members carry no content, so validating only the files would
+        # leave the one entry that decides where everything after it lands.
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w") as archive:
+            info = tarfile.TarInfo("../outside/")
+            info.type = tarfile.DIRTYPE
+            archive.addfile(info)
+            info = tarfile.TarInfo("../outside/VERSION")
+            info.size = 0
+            archive.addfile(info, io.BytesIO(b""))
+        with self.assertRaises(release.Refused):
+            release.manifest_of_tar(raw.getvalue())
+
+    def test_something_that_is_not_a_tar_is_refused(self):
+        with self.assertRaises(release.Refused):
+            release.manifest_of_tar(b"this is not an archive")
+
+    def test_a_truncated_archive_is_refused(self):
+        raw = self.tar([("decisions/SKILL.md", 0o644, b"x" * 4096)])
+        with self.assertRaises(release.Refused):
+            release.manifest_of_tar(raw[:1024])
+
+
+class Slug(unittest.TestCase):
+    def test_https_remote(self):
+        self.assertEqual(release.slug_from_url("https://github.com/plathrop/gwl-decisions"), "plathrop/gwl-decisions")
+
+    def test_https_remote_with_dot_git(self):
+        self.assertEqual(
+            release.slug_from_url("https://github.com/plathrop/gwl-decisions.git\n"), "plathrop/gwl-decisions"
+        )
+
+    def test_scp_like_remote(self):
+        self.assertEqual(release.slug_from_url("git@github.com:plathrop/gwl-decisions.git"), "plathrop/gwl-decisions")
+
+    def test_ssh_remote(self):
+        self.assertEqual(
+            release.slug_from_url("ssh://git@github.com/plathrop/gwl-decisions"), "plathrop/gwl-decisions"
+        )
+
+    def test_a_trailing_slash(self):
+        self.assertEqual(release.slug_from_url("https://github.com/plathrop/gwl-decisions/"), "plathrop/gwl-decisions")
+
 
 class ChangelogSection(unittest.TestCase):
     def test_one_release_does_not_swallow_the_next(self):

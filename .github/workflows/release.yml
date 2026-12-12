@@ -58,7 +58,9 @@ jobs:
           fi
           # Draft first, attach everything, then publish: immutability begins at
           # publication, so a draft is the only window in which assets can be added.
-          gh release create "$tag" --draft --title "$tag" --notes-file dist/RELEASE-NOTES.md
+          # `--verify-tag` makes gh refuse if the tag is not on the remote, rather
+          # than creating one from the local ref.
+          gh release create "$tag" --draft --verify-tag --title "$tag" --notes-file dist/RELEASE-NOTES.md
           gh release upload "$tag" "dist/decisions-$tag.tar.gz" dist/SHA256SUMS
           gh release edit "$tag" --draft=false
 
