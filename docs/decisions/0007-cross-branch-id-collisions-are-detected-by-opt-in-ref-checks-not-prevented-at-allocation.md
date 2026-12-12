@@ -4,7 +4,7 @@ title: "Cross-branch id collisions are detected by opt-in ref checks, not preven
 summary: "drs.py new allocates from the working tree only; cross-branch id collisions are caught by opt-in check --ref comparing title and date."
 date: "2026-12-12"
 authors: ["google/gemini-4-neon"]
-reviewers: []
+reviewers: ["Grey Lathrop"]
 status:
   state: "Accepted"
 supersedes: []
