@@ -57,6 +57,29 @@ jobs:
           python-version: "3.15"
       - run: python3 decisions/scripts/drs.py check --strict
 
+  adopter:
+    # The tool as an adopter receives it: downloaded, checked against its
+    # checksum, unpacked into a harness's skills directory, and run with no
+    # checkout of this repository in the way -- then compared with the tag it
+    # claims to come from. This is the only job that exercises the published
+    # artifact rather than the tree (DRS-tp184n, DRS-mldfrn).
+    #
+    # It skips, saying so, until a release carries an asset: before that there is
+    # nothing to adopt, and a job that reports green for exercising nothing is
+    # worse than one that reports nothing.
+    name: adopter (published asset)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+      - run: bash tests/adopter.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   release:
     # A release is a tag, and these are the properties a tag must have: VERSION,
     # the CHANGELOG entry, an annotated tag, and a signed commit that came
