@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "decisions" / "scripts"))
 
@@ -1499,6 +1501,275 @@ class Commands(CorpusCase):
         self.assertEqual(code, 0)
         self.assertIn("legacy: 2026-09-01-old-1.md (legacy_bodies): dated filename", out.getvalue())
         self.assertIn("legacy: 2026-09-02-old-2.md (legacy_bodies): dated filename", out.getvalue())
+
+
+class RefCollisions(CorpusCase):
+    """Opt-in --ref detection for cross-branch DR-NNNN identity collisions."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Path(self._tmp.name)
+
+    def git(self, *args: str) -> str:
+        out = subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return out.stdout.strip()
+
+    def init_repo(self):
+        self.git("init", "-b", "main")
+        self.git("config", "user.name", "Test User")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+
+    def commit_all(self, message: str):
+        self.git("add", "-A")
+        self.git("commit", "-m", message)
+
+    def run_cli(self, *extra: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = drs.main(["check", "--dir", str(self.dir), *extra])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_title_collision_warns_by_default_and_errors_under_strict(self):
+        self.init_repo()
+        self.record(1, front_matter(id="DR-0001", title="Original") + BODY, slug="original")
+        self.index()
+        self.commit_all("initial")
+
+        self.git("checkout", "-b", "feature")
+        self.record(2, front_matter(id="DR-0002", title="Feature choice") + BODY, slug="feature")
+        self.index()
+        self.commit_all("feature DR-0002")
+
+        # Meanwhile main lands a different DR-0002.
+        self.git("checkout", "main")
+        self.record(2, front_matter(id="DR-0002", title="Main choice") + BODY, slug="main-choice")
+        self.index()
+        self.commit_all("main DR-0002")
+
+        self.git("checkout", "feature")
+        # Hermetic without --ref.
+        code, out, err = self.run_cli("--strict")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+
+        # Warning by default with --ref main.
+        code, out, err = self.run_cli("--ref", "main")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn(
+            "warning: 0002-feature.md: DR-0002 here ('Feature choice') is not "
+            "DR-0002 at main ('Main choice')",
+            out,
+        )
+
+        # Error under --strict --ref main.
+        code, out, err = self.run_cli("--strict", "--ref", "main")
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "error: 0002-feature.md: DR-0002 here ('Feature choice') is not "
+            "DR-0002 at main ('Main choice')",
+            err,
+        )
+
+    def test_date_collision_with_same_title_is_flagged(self):
+        self.init_repo()
+        self.record(
+            1,
+            front_matter(id="DR-0001", title="Backup strategy", date="2026-11-01") + BODY,
+            slug="backup-strategy",
+        )
+        self.index()
+        self.commit_all("main DR-0001")
+
+        self.record(
+            1,
+            front_matter(id="DR-0001", title="Backup strategy", date="2026-12-12") + BODY,
+            slug="backup-strategy",
+        )
+        self.index()
+
+        code, out, err = self.run_cli("--strict", "--ref", "main")
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "DR-0001 here (date '2026-12-12') is not DR-0001 at main (date '2026-11-01')",
+            err,
+        )
+
+    def test_same_record_amended_or_transitioned_is_not_flagged(self):
+        self.init_repo()
+        self.record(
+            1,
+            front_matter(
+                id="DR-0001",
+                title="Release policy",
+                summary="Old summary.",
+                date="2026-12-10",
+                reviewers='["Grey"]',
+                state="Accepted",
+            )
+            + BODY,
+            slug="release-policy",
+        )
+        self.index()
+        self.commit_all("initial")
+
+        # Amend DR-0001 and add a brand-new DR-0002 on this branch.
+        self.record(
+            1,
+            front_matter(
+                id="DR-0001",
+                title="Release policy",
+                summary="Updated summary.",
+                date="2026-12-10",
+                reviewers='["Grey", "Second"]',
+                state="Amended",
+                by="DR-0002",
+            )
+            + BODY
+            + "\nClarifying note.\n",
+            slug="release-policy",
+        )
+        self.record(2, front_matter(id="DR-0002", title="Amendment") + BODY, slug="amendment")
+        self.index()
+
+        code, out, err = self.run_cli("--strict", "--ref", "main")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn("0 error(s), 0 warning(s)", out)
+
+    def test_unmerged_records_on_ref_only_are_not_flagged(self):
+        self.init_repo()
+        self.record(1, front_matter(id="DR-0001", title="First") + BODY, slug="first")
+        self.index()
+        self.commit_all("initial")
+
+        self.git("checkout", "-b", "feature")
+        self.git("checkout", "main")
+        self.record(2, front_matter(id="DR-0002", title="Second on main") + BODY, slug="second")
+        self.index()
+        self.commit_all("main adds DR-0002")
+
+        self.git("checkout", "feature")
+        self.record(3, front_matter(id="DR-0003", title="Third on feature") + BODY, slug="third")
+        self.index()
+
+        code, out, err = self.run_cli("--strict", "--ref", "main")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+
+    def test_multiple_refs_are_all_checked_and_deduplicated(self):
+        self.init_repo()
+        self.record(1, front_matter(id="DR-0001", title="First") + BODY, slug="first")
+        self.index()
+        self.commit_all("initial")
+
+        self.git("checkout", "-b", "sibling")
+        self.record(2, front_matter(id="DR-0002", title="Sibling DR-0002") + BODY, slug="sibling")
+        self.index()
+        self.commit_all("sibling DR-0002")
+
+        self.git("checkout", "main")
+        self.record(3, front_matter(id="DR-0003", title="Main DR-0003") + BODY, slug="main-3")
+        self.index()
+        self.commit_all("main DR-0003")
+
+        self.git("checkout", "-b", "work", "HEAD~1")
+        self.record(2, front_matter(id="DR-0002", title="Work DR-0002") + BODY, slug="work-2")
+        self.record(3, front_matter(id="DR-0003", title="Work DR-0003") + BODY, slug="work-3")
+        self.index()
+
+        code, out, err = self.run_cli("--ref", "main", "--ref", "sibling", "--ref", "main")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertEqual(out.count("at main"), 1)
+        self.assertEqual(out.count("at sibling"), 1)
+
+    def test_initial_adoption_ref_without_records_dir_yields_no_findings(self):
+        self.init_repo()
+        (self.repo / "README.md").write_text("# Repo\n", encoding="utf-8")
+        self.commit_all("before adoption")
+
+        self.record(1, front_matter(id="DR-0001", title="Adoption") + BODY, slug="adoption")
+        self.index()
+
+        code, out, err = self.run_cli("--strict", "--ref", "main")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+
+    def test_unresolvable_ref_in_git_repo_is_an_error(self):
+        self.init_repo()
+        self.record(1, front_matter(id="DR-0001", title="First") + BODY, slug="first")
+        self.index()
+        self.commit_all("initial")
+
+        code, out, err = self.run_cli("--ref", "does-not-exist")
+        self.assertEqual(code, 1)
+        self.assertIn("does not resolve to a commit", err)
+
+        code, out, err = self.run_cli("--ref=--all")
+        self.assertEqual(code, 1)
+        self.assertIn("does not resolve to a commit", err)
+
+    def test_non_git_directory_skips_ref_check_silently(self):
+        self.record(1, front_matter(id="DR-0001", title="First") + BODY, slug="first")
+        self.index()
+
+        code, out, err = self.run_cli("--strict", "--ref", "origin/main")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn("0 error(s), 0 warning(s)", out)
+
+    def test_missing_git_binary_skips_ref_check_silently(self):
+        self.init_repo()
+        self.record(1, front_matter(id="DR-0001", title="First") + BODY, slug="first")
+        self.index()
+        self.commit_all("initial")
+
+        with mock.patch.object(drs.subprocess, "run", side_effect=FileNotFoundError("git")):
+            code, out, err = self.run_cli("--strict", "--ref", "main")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn("0 error(s), 0 warning(s)", out)
+
+    def test_records_at_repo_root_work_with_ref_check(self):
+        # Exercises the rel_dir == "." branch (`<sha>^{tree}`).
+        self.init_repo()
+        (self.repo / "0001-first.md").write_text(
+            front_matter(id="DR-0001", title="Root Main") + BODY, encoding="utf-8"
+        )
+        args = type("Args", (), {"dir": str(self.repo)})()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            drs.cmd_index(args)
+        self.commit_all("root DR-0001")
+
+        (self.repo / "0001-first.md").write_text(
+            front_matter(id="DR-0001", title="Root Feature") + BODY, encoding="utf-8"
+        )
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            drs.cmd_index(args)
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = drs.main(["check", "--strict", "--dir", str(self.repo), "--ref", "main"])
+        self.assertEqual(code, 1)
+        self.assertIn("DR-0001 here ('Root Feature') is not DR-0001 at main ('Root Main')", err.getvalue())
+
+    def test_without_ref_flag_git_is_never_invoked(self):
+        self.record(1, front_matter(id="DR-0001", title="First") + BODY, slug="first")
+        self.index()
+
+        with mock.patch.object(
+            drs.subprocess, "run", side_effect=AssertionError("git should not be called")
+        ):
+            code, out, err = self.run_cli("--strict")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
 
 
 class Identity(unittest.TestCase):

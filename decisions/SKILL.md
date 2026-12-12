@@ -239,7 +239,10 @@ should not pretend it was.
 short lowercase hyphenated version of the title. Numbers are never reused and
 never reordered, and they record **allocation order, not chronology**: a
 reconstructed decision keeps its original `date` and takes the next free id,
-which is why the index carries the date.
+which is why the index carries the date. Allocate ids as late as the work
+allows — `drs.py new` allocates from the working tree rather than a remote ref,
+because allocating from a remote ref swaps one race for another without
+preventing parallel collisions.
 
 A mismatch between filename and id is an error, except for records listed in an
 adoption record's `legacy_bodies`, where it is reported as a `legacy` exemption:
@@ -551,11 +554,12 @@ that directory, recursively, and always skips the generated index —
 `README.md` in that directory is a view of the records, never one of them.
 
 ```bash
-python3 scripts/drs.py new "<title>"     # scaffold the next record from assets/template
-python3 scripts/drs.py index             # regenerate docs/decisions/README.md
-python3 scripts/drs.py check             # audit the set; exit 1 on errors
-python3 scripts/drs.py check --strict    # fail on tolerated findings too
-python3 scripts/drs.py check --verbose   # list each legacy_bodies record individually
+python3 scripts/drs.py new "<title>"           # scaffold the next record from assets/template
+python3 scripts/drs.py index                   # regenerate docs/decisions/README.md
+python3 scripts/drs.py check                   # audit the set; exit 1 on errors
+python3 scripts/drs.py check --strict          # fail on tolerated findings too
+python3 scripts/drs.py check --verbose         # list each legacy_bodies record individually
+python3 scripts/drs.py check --ref origin/main # flag ids that name a different record at that ref
 ```
 
 `check` verifies what can be verified mechanically:
@@ -579,17 +583,22 @@ python3 scripts/drs.py check --verbose   # list each legacy_bodies record indivi
   expected or special-cased;
 - the relative links written *inside* each record's body resolve;
 - the index is current and complete;
-- near-duplicate titles among live records are flagged for a human.
+- near-duplicate titles among live records are flagged for a human;
+- when `--ref <ref>` is passed (repeatable), every id present in both the
+  working tree and `<ref>` agrees on `(title, date)`. `check` stays hermetic by
+  default — automatic ref lookups break scratch corpora and gitless hosts — and
+  skips silently when `git` is absent or the records directory is outside a git
+  worktree; when `git` is present, an unresolvable ref fails immediately.
 
-`--strict` promotes tolerated warnings to errors — unmanaged files and junk
-metadata — and deliberately leaves two findings non-fatal. A `legacy` finding (a
-heading or filename exempted by `legacy_bodies`) is reported separately from
-warnings, grouped by deviation shape unless `--verbose` is passed, because the
-only way to silence it would be to rewrite a body the protocol forbids
-rewriting. A `judgement` finding (the duplicate-title heuristic) stays a
-warning: a guess about whether two decisions are the same is not something a
-build should fail on. So `--strict` means "this corpus is clean", except where
-clean is either impossible or not mechanical.
+`--strict` promotes tolerated warnings to errors — unmanaged files, junk
+metadata, and `--ref` id collisions — and deliberately leaves two findings
+non-fatal. A `legacy` finding (a heading or filename exempted by
+`legacy_bodies`) is reported separately from warnings, grouped by deviation
+shape unless `--verbose` is passed, because the only way to silence it would be
+to rewrite a body the protocol forbids rewriting. A `judgement` finding (the
+duplicate-title heuristic) stays a warning: a guess about whether two decisions
+are the same is not something a build should fail on. So `--strict` means "this
+corpus is clean", except where clean is either impossible or not mechanical.
 
 The heading checks compare whole lines as exact strings. That is
 deliberate: they can report a missing section and cannot report a content

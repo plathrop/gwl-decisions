@@ -101,9 +101,9 @@ Forward-only by default: new records follow the format, and existing ones are
 left alone until someone touches them. Unmanaged files — `.md` files in the
 records directory with no front matter — are warnings, and errors under
 `--strict`, which promotes tolerated findings to errors (unmanaged files, junk
-metadata) and leaves adoption exemptions and duplicate-title warnings alone,
-because those cannot be fixed mechanically and in the first case must not be
-fixed at all.
+metadata, and `--ref` id collisions) and leaves adoption exemptions and
+duplicate-title warnings alone, because those cannot be fixed mechanically and
+in the first case must not be fixed at all.
 
 For a full migration, retrofit in place: add front matter, keep the bodies,
 keep the original decision dates, mint ids in chronological order, and record

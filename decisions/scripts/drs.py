@@ -11,7 +11,7 @@ else. SKILL.md is the protocol this tool enforces.
 
     drs.py new "<title>" [--author NAME] [--reviewer NAME]...
     drs.py index
-    drs.py check [--strict] [--verbose]
+    drs.py check [--strict] [--verbose] [--ref REF]...
 
 The vocabulary below is the protocol's, not this file's. Four terms are used
 throughout without being defined here, and each is explained in SKILL.md:
@@ -29,11 +29,13 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import io
 import re
 import subprocess
 import sys
+import tarfile
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # --- The protocol, as data -------------------------------------------------
 
@@ -56,7 +58,7 @@ DO_NOTHING_HEADING = "### Do Nothing"
 # --strict promotes these warning kinds to errors. It deliberately does not
 # touch `legacy` (bodies the protocol forbids rewriting, so the exemption is
 # permanent by design) or `judgement` (a heuristic a human has to settle).
-STRICT_PROMOTES = ("lint", "unmanaged")
+STRICT_PROMOTES = ("lint", "unmanaged", "ref")
 
 REQUIRED_FIELDS = ("id", "title", "summary", "date", "authors", "reviewers", "status")
 SUMMARY_MAX = 140
@@ -505,7 +507,7 @@ class Finding:
     level: str  # "error" | "warning" | "legacy"
     where: str
     message: str
-    kind: str = "protocol"  # protocol | lint | unmanaged | legacy | judgement
+    kind: str = "protocol"  # protocol | lint | unmanaged | ref | legacy | judgement
     heading: str = ""
     detail: str = ""
     signature: str = ""
@@ -1520,6 +1522,147 @@ def _format_legacy(findings: list[Finding], *, verbose: bool = False) -> tuple[l
     return lines, len(by_file)
 
 
+def _git_toplevel(directory: Path) -> Path | None:
+    """Return the enclosing git worktree root for `directory`, or None if unavailable.
+
+    Silent when git is absent or `directory` is outside a git repository,
+    because the protocol does not require git and scratch corpora (such as
+    compatibility fixtures or temp directories) are valid inputs.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if out.returncode != 0:
+        return None
+    root = out.stdout.strip()
+    return Path(root).resolve() if root else None
+
+
+def _load_records_at_ref(toplevel: Path, rel_dir: str, ref: str) -> dict[str, Record]:
+    """Read managed records under `rel_dir` at git `ref`, keyed by record id.
+
+    Uses one `git archive` call into memory rather than spawning a subprocess
+    per file, never touches the working tree, and works in shallow clones.
+    """
+    if not ref or ref.startswith("-"):
+        raise DrsError(f"ref {ref!r} does not resolve to a commit")
+    commit = subprocess.run(
+        ["git", "-C", str(toplevel), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if commit.returncode != 0:
+        raise DrsError(f"ref {ref!r} does not resolve to a commit")
+    commit_sha = commit.stdout.strip()
+
+    tree_spec = f"{commit_sha}^{{tree}}" if rel_dir == "." else f"{commit_sha}:{rel_dir}"
+    tree = subprocess.run(
+        ["git", "-C", str(toplevel), "cat-file", "-t", tree_spec],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if tree.returncode != 0 or tree.stdout.strip() != "tree":
+        return {}  # records directory does not exist at this ref yet
+
+    archived = subprocess.run(
+        ["git", "-C", str(toplevel), "archive", "--format=tar", tree_spec],
+        capture_output=True,
+        check=False,
+    )
+    if archived.returncode != 0:
+        detail = archived.stderr.decode("utf-8", "replace").strip()
+        raise DrsError(f"could not read {rel_dir} at {ref}: {detail or 'git archive failed'}")
+
+    records: dict[str, Record] = {}
+    with tarfile.open(fileobj=io.BytesIO(archived.stdout), mode="r") as archive:
+        for member in sorted(archive.getmembers(), key=lambda entry: entry.name):
+            if not member.isfile():
+                continue
+            rel = PurePosixPath(member.name)
+            if rel.parts and rel.parts[0] == ".":
+                rel = PurePosixPath(*rel.parts[1:])
+            if rel == PurePosixPath(INDEX_NAME) or rel.suffix != ".md":
+                continue
+            if any(part.startswith(".") for part in rel.parts):
+                continue
+            stream = archive.extractfile(member)
+            if stream is None:
+                continue
+            try:
+                text = stream.read().decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            rel_path = Path(rel.as_posix())
+            try:
+                front_lines, body = split_document(text, rel_path)
+                if front_lines is None:
+                    continue
+                front = parse_front_matter(front_lines, rel_path)
+            except FrontMatterError:
+                continue
+            record = Record(path=rel_path, rel=rel_path, front=front, body=body)
+            if record.id and ID_RE.match(record.id) and record.id not in records:
+                records[record.id] = record
+    return records
+
+
+def check_refs(corpus: Corpus, refs: list[str]) -> list[Finding]:
+    """Flag ids present in both the working tree and a git ref that name different decisions.
+
+    Compares `(title, date)` — immutable facts about which decision a record is
+    — rather than file bytes, so formatting, ratification, lifecycle transitions,
+    and amendments never trigger false positives. Records present on only one
+    side are normal in-flight divergence and are not reported.
+    """
+    if not refs:
+        return []
+    toplevel = _git_toplevel(corpus.directory)
+    if toplevel is None:
+        return []
+    try:
+        rel_path = corpus.directory.resolve().relative_to(toplevel)
+    except ValueError:
+        return []
+    rel_dir = "." if rel_path == Path(".") else rel_path.as_posix()
+
+    out: list[Finding] = []
+    for ref in dict.fromkeys(refs):
+        other_records = _load_records_at_ref(toplevel, rel_dir, ref)
+        for record in corpus.records:
+            if not record.id or record.id not in other_records:
+                continue
+            other = other_records[record.id]
+            if record.title != other.title:
+                out.append(
+                    Finding(
+                        "warning",
+                        str(record.rel),
+                        f"{record.id} here ({record.title!r}) is not {record.id} at {ref} "
+                        f"({other.title!r})",
+                        kind="ref",
+                    )
+                )
+            elif record.date != other.date:
+                out.append(
+                    Finding(
+                        "warning",
+                        str(record.rel),
+                        f"{record.id} here (date {record.date!r}) is not {record.id} at {ref} "
+                        f"(date {other.date!r})",
+                        kind="ref",
+                    )
+                )
+    return out
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     directory = find_records_dir(args.dir)
     corpus = load(directory)
@@ -1528,6 +1671,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         findings.extend(check_record(record, corpus))
     findings.extend(check_graph(corpus))
     findings.extend(check_index(corpus))
+    findings.extend(check_refs(corpus, getattr(args, "ref", None) or []))
 
     if args.strict:
         for finding in findings:
@@ -1635,7 +1779,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument(
         "--strict",
         action="store_true",
-        help="fail on tolerated findings too: unmanaged files and junk metadata "
+        help="fail on tolerated findings too: unmanaged files, junk metadata, and --ref collisions "
         "(adoption exemptions and duplicate-title warnings stay non-fatal)",
     )
     check.add_argument(
@@ -1643,6 +1787,12 @@ def main(argv: list[str] | None = None) -> int:
         "--verbose",
         action="store_true",
         help="list each legacy_bodies record individually instead of grouping by deviation",
+    )
+    check.add_argument(
+        "--ref",
+        action="append",
+        default=[],
+        help="git ref to compare record ids against; repeatable (silent when git is absent)",
     )
     check.set_defaults(func=cmd_check)
 
