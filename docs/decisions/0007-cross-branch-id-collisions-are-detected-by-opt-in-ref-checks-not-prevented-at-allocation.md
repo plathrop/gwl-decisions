@@ -43,10 +43,11 @@ at allocation time.**
 2. **Silent without git; loud on bad refs.** When `--ref` is passed and `git` is
    absent or the records directory is not inside a git worktree, the ref check
    skips silently. When `git` is available inside a git repository and a named
-   ref does not resolve to a commit, `check` fails immediately rather than
-   reporting green while checking nothing. A valid ref whose tree does not yet
-   contain the records directory (such as an initial adoption pull request)
-   yields zero records and zero findings.
+   ref does not resolve to a commit, `check` reports an error finding (without
+   aborting the remaining refs or the corpus audit) rather than reporting green
+   while checking nothing. A valid ref whose tree does not yet contain the
+   records directory (such as an initial adoption pull request) yields zero
+   records and zero findings.
 3. **Compare identity, not uniqueness or bytes.** For every id present in both
    the working tree and the ref, `check` compares `(title, date)` — immutable
    facts about which decision the record names. Records present on only one side
@@ -68,7 +69,9 @@ at allocation time.**
   `--ref origin/main` to catch collisions before merge.
 - Detection is only as fresh as the local ref: a CI job or developer must fetch
   `origin/main` (or the target ref) before `--ref origin/main` can see recent
-  merges.
+  merges. In a depth-1 shallow checkout (such as `actions/checkout`'s default),
+  `origin/main` does not exist until fetched, so `--ref origin/main` reports an
+  error rather than silently checking nothing.
 - Comparing directly against `<ref>` without filtering by merge-base works in
   shallow clones and catches both pre-rebase collisions and post-rebase
   accidental overwrites. The cost is that a deliberate typographic edit to an
@@ -100,16 +103,17 @@ default remote or branch is `origin/main`. Guessing a ref breaks hermeticity.
 ### A separate subcommand (`drs.py compare` or `drs.py collisions`)
 
 Keeps `check` purely local and gives cross-ref inspection its own home. It loses
-because adopters already wire `drs.py check --strict` into CI and habits; a
-fourth subcommand splits auditing across two invocations and is easy to forget
-to add.
+because adopters already run `drs.py check --strict` as their single audit
+command; a fourth subcommand splits auditing across two invocations and is easy
+to forget to add.
 
 ### Keep ref collisions as non-fatal `judgement` warnings under `--strict`
 
-Avoids ever failing CI on a legitimate title typo fix on a merged record. It
-loses because a different decision occupying the same `DR-NNNN` on `origin/main`
-is never benign in flight — new ids and amended records are not flagged at all —
-so exiting 0 under `--strict` lets a guaranteed merge collision pass CI green.
+Avoids ever failing `--strict` on a legitimate title typo fix on a merged
+record. It loses because one-sided new records and amended existing records
+never produce a `ref` finding, so every `ref` finding is a genuine `(title,
+date)` conflict on an already-claimed id — exiting 0 under `--strict` would let
+a guaranteed merge collision pass green.
 
 ### Do Nothing
 

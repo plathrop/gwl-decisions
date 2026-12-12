@@ -1702,19 +1702,43 @@ class RefCollisions(CorpusCase):
         self.assertEqual(code, 0)
         self.assertEqual(err, "")
 
-    def test_unresolvable_ref_in_git_repo_is_an_error(self):
+    def test_unresolvable_ref_reports_error_without_hiding_other_findings(self):
         self.init_repo()
-        self.record(1, front_matter(id="DR-0001", title="First") + BODY, slug="first")
+        self.record(1, front_matter(id="DR-0001", title="Main One") + BODY, slug="one")
         self.index()
         self.commit_all("initial")
 
-        code, out, err = self.run_cli("--ref", "does-not-exist")
+        # Introduce both a corpus error (empty reviewers) and a valid-ref collision.
+        self.record(
+            1,
+            front_matter(id="DR-0001", title="Branch One", reviewers="[]") + BODY,
+            slug="one",
+        )
+        self.index()
+
+        code, out, err = self.run_cli("--strict", "--ref", "does-not-exist", "--ref", "main")
         self.assertEqual(code, 1)
-        self.assertIn("does not resolve to a commit", err)
+        self.assertIn("error: --ref does-not-exist: ref 'does-not-exist' does not resolve to a commit", err)
+        self.assertIn("Accepted record has no reviewers", err)
+        self.assertIn("DR-0001 here ('Branch One') is not DR-0001 at main ('Main One')", err)
 
         code, out, err = self.run_cli("--ref=--all")
         self.assertEqual(code, 1)
-        self.assertIn("does not resolve to a commit", err)
+        self.assertIn("starts with '-'; not a valid git ref", err)
+
+    def test_gitattributes_export_ignore_does_not_hide_ref_records(self):
+        self.init_repo()
+        self.write(".gitattributes", "0001-one.md export-ignore\n")
+        self.record(1, front_matter(id="DR-0001", title="Main One") + BODY, slug="one")
+        self.index()
+        self.commit_all("initial with export-ignore")
+
+        self.record(1, front_matter(id="DR-0001", title="Branch One") + BODY, slug="one")
+        self.index()
+
+        code, out, err = self.run_cli("--strict", "--ref", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("DR-0001 here ('Branch One') is not DR-0001 at main ('Main One')", err)
 
     def test_non_git_directory_skips_ref_check_silently(self):
         self.record(1, front_matter(id="DR-0001", title="First") + BODY, slug="first")

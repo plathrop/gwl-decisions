@@ -132,6 +132,7 @@ Release identity: `1016958ec8c0`.
   present in both the working tree and `<ref>`, `check` compares `(title, date)`
   and reports a `ref` warning when they name different decisions — promoted to
   an error under `--strict`. Skips silently when `git` is absent or the records
-  directory is outside a git worktree; fails when `git` is present and `<ref>`
-  does not resolve. `SKILL.md` also notes the complementary habit: allocate ids
-  as late as the work allows (`DR-0007`).
+  directory is outside a git worktree; reports an error finding (without
+  aborting the rest of the audit) when `git` is present and `<ref>` does not
+  resolve. `SKILL.md` also notes the complementary habit: allocate ids as late
+  as the work allows (`DR-0007`).

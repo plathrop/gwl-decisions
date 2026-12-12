@@ -588,7 +588,9 @@ python3 scripts/drs.py check --ref origin/main # flag ids that name a different 
   working tree and `<ref>` agrees on `(title, date)`. `check` stays hermetic by
   default — automatic ref lookups break scratch corpora and gitless hosts — and
   skips silently when `git` is absent or the records directory is outside a git
-  worktree; when `git` is present, an unresolvable ref fails immediately.
+  worktree; when `git` is present, an unresolvable ref is reported as an error
+  finding without aborting the rest of the audit (fetch the ref first in shallow
+  checkouts).
 
 `--strict` promotes tolerated warnings to errors — unmanaged files, junk
 metadata, and `--ref` id collisions — and deliberately leaves two findings

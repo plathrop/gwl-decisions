@@ -29,11 +29,9 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
-import io
 import re
 import subprocess
 import sys
-import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -494,8 +492,8 @@ class Finding:
     """One audit result.
 
     `kind` exists because --strict is a policy about categories, not about
-    severity: it promotes `unmanaged` and `lint` warnings to errors and leaves
-    `judgement` (heuristics a human has to settle) as warnings. `legacy`
+    severity: it promotes `unmanaged`, `lint`, and `ref` warnings to errors and
+    leaves `judgement` (heuristics a human has to settle) as warnings. `legacy`
     (bodies the protocol forbids rewriting) has its own level so permanent
     adoption exemptions do not inflate warning counts or bury actionable output.
 
@@ -1544,14 +1542,22 @@ def _git_toplevel(directory: Path) -> Path | None:
     return Path(root).resolve() if root else None
 
 
+class _RefLoadError(Exception):
+    """A per-ref failure that becomes an error Finding instead of aborting the audit."""
+
+
 def _load_records_at_ref(toplevel: Path, rel_dir: str, ref: str) -> dict[str, Record]:
     """Read managed records under `rel_dir` at git `ref`, keyed by record id.
 
-    Uses one `git archive` call into memory rather than spawning a subprocess
-    per file, never touches the working tree, and works in shallow clones.
+    Uses `git ls-tree -r -z` plus one `git cat-file --batch` call rather than
+    `git archive` (which honours in-tree `.gitattributes` such as
+    `export-ignore` and could silently drop records) or spawning a subprocess
+    per file. Never touches the working tree and works in shallow clones.
     """
-    if not ref or ref.startswith("-"):
-        raise DrsError(f"ref {ref!r} does not resolve to a commit")
+    if not ref:
+        raise _RefLoadError("ref is empty")
+    if ref.startswith("-"):
+        raise _RefLoadError(f"ref {ref!r} starts with '-'; not a valid git ref")
     commit = subprocess.run(
         ["git", "-C", str(toplevel), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
         capture_output=True,
@@ -1559,7 +1565,7 @@ def _load_records_at_ref(toplevel: Path, rel_dir: str, ref: str) -> dict[str, Re
         check=False,
     )
     if commit.returncode != 0:
-        raise DrsError(f"ref {ref!r} does not resolve to a commit")
+        raise _RefLoadError(f"ref {ref!r} does not resolve to a commit")
     commit_sha = commit.stdout.strip()
 
     tree_spec = f"{commit_sha}^{{tree}}" if rel_dir == "." else f"{commit_sha}:{rel_dir}"
@@ -1572,45 +1578,81 @@ def _load_records_at_ref(toplevel: Path, rel_dir: str, ref: str) -> dict[str, Re
     if tree.returncode != 0 or tree.stdout.strip() != "tree":
         return {}  # records directory does not exist at this ref yet
 
-    archived = subprocess.run(
-        ["git", "-C", str(toplevel), "archive", "--format=tar", tree_spec],
+    listed = subprocess.run(
+        ["git", "-C", str(toplevel), "ls-tree", "-r", "-z", tree_spec],
         capture_output=True,
         check=False,
     )
-    if archived.returncode != 0:
-        detail = archived.stderr.decode("utf-8", "replace").strip()
-        raise DrsError(f"could not read {rel_dir} at {ref}: {detail or 'git archive failed'}")
+    if listed.returncode != 0:
+        detail = listed.stderr.decode("utf-8", "replace").strip()
+        raise _RefLoadError(f"could not list {rel_dir} at {ref}: {detail or 'git ls-tree failed'}")
 
+    blobs: list[tuple[str, PurePosixPath]] = []
+    for entry in listed.stdout.split(b"\0"):
+        if not entry:
+            continue
+        meta, sep, raw_path = entry.partition(b"\t")
+        if not sep:
+            continue
+        parts = meta.decode("ascii", "replace").split()
+        if len(parts) < 3 or parts[1] != "blob":
+            continue
+        try:
+            rel = PurePosixPath(raw_path.decode("utf-8"))
+        except UnicodeDecodeError:
+            continue
+        if rel == PurePosixPath(INDEX_NAME) or rel.suffix != ".md":
+            continue
+        if any(part.startswith(".") for part in rel.parts):
+            continue
+        blobs.append((parts[2], rel))
+
+    if not blobs:
+        return {}
+    blobs.sort(key=lambda item: item[1].as_posix())
+
+    batch_input = "".join(f"{oid}\n" for oid, _ in blobs).encode("ascii")
+    cat = subprocess.run(
+        ["git", "-C", str(toplevel), "cat-file", "--batch"],
+        input=batch_input,
+        capture_output=True,
+        check=False,
+    )
+    if cat.returncode != 0:
+        detail = cat.stderr.decode("utf-8", "replace").strip()
+        raise _RefLoadError(f"could not read {rel_dir} at {ref}: {detail or 'git cat-file failed'}")
+
+    data = cat.stdout
+    pos = 0
     records: dict[str, Record] = {}
-    with tarfile.open(fileobj=io.BytesIO(archived.stdout), mode="r") as archive:
-        for member in sorted(archive.getmembers(), key=lambda entry: entry.name):
-            if not member.isfile():
+    for _, rel in blobs:
+        nl = data.find(b"\n", pos)
+        if nl == -1:
+            raise _RefLoadError(f"could not read {rel_dir} at {ref}: truncated git cat-file output")
+        header = data[pos:nl].decode("ascii", "replace").split()
+        pos = nl + 1
+        if len(header) >= 2 and header[1] == "missing":
+            continue
+        if len(header) != 3 or header[1] != "blob":
+            raise _RefLoadError(f"could not read {rel_dir} at {ref}: unexpected git cat-file header")
+        size = int(header[2])
+        content = data[pos : pos + size]
+        pos += size + 1  # trailing newline written after each blob
+        try:
+            text = content.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        rel_path = Path(rel.as_posix())
+        try:
+            front_lines, body = split_document(text, rel_path)
+            if front_lines is None:
                 continue
-            rel = PurePosixPath(member.name)
-            if rel.parts and rel.parts[0] == ".":
-                rel = PurePosixPath(*rel.parts[1:])
-            if rel == PurePosixPath(INDEX_NAME) or rel.suffix != ".md":
-                continue
-            if any(part.startswith(".") for part in rel.parts):
-                continue
-            stream = archive.extractfile(member)
-            if stream is None:
-                continue
-            try:
-                text = stream.read().decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            rel_path = Path(rel.as_posix())
-            try:
-                front_lines, body = split_document(text, rel_path)
-                if front_lines is None:
-                    continue
-                front = parse_front_matter(front_lines, rel_path)
-            except FrontMatterError:
-                continue
-            record = Record(path=rel_path, rel=rel_path, front=front, body=body)
-            if record.id and ID_RE.match(record.id) and record.id not in records:
-                records[record.id] = record
+            front = parse_front_matter(front_lines, rel_path)
+        except FrontMatterError:
+            continue
+        record = Record(path=rel_path, rel=rel_path, front=front, body=body)
+        if record.id and ID_RE.match(record.id) and record.id not in records:
+            records[record.id] = record
     return records
 
 
@@ -1620,7 +1662,8 @@ def check_refs(corpus: Corpus, refs: list[str]) -> list[Finding]:
     Compares `(title, date)` — immutable facts about which decision a record is
     — rather than file bytes, so formatting, ratification, lifecycle transitions,
     and amendments never trigger false positives. Records present on only one
-    side are normal in-flight divergence and are not reported.
+    side are normal in-flight divergence and are not reported. An unresolvable
+    ref becomes an error finding rather than aborting the rest of the audit.
     """
     if not refs:
         return []
@@ -1635,7 +1678,11 @@ def check_refs(corpus: Corpus, refs: list[str]) -> list[Finding]:
 
     out: list[Finding] = []
     for ref in dict.fromkeys(refs):
-        other_records = _load_records_at_ref(toplevel, rel_dir, ref)
+        try:
+            other_records = _load_records_at_ref(toplevel, rel_dir, ref)
+        except _RefLoadError as exc:
+            out.append(Finding("error", f"--ref {ref}", str(exc), kind="ref"))
+            continue
         for record in corpus.records:
             if not record.id or record.id not in other_records:
                 continue
