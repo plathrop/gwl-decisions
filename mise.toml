@@ -35,12 +35,12 @@ run = "dprint check"
 description = "Everything CI runs, before CI runs it"
 depends = ["fmt:check", "test", "test:roundtrip", "test:release", "corpus"]
 
-# A release is four acts with different preconditions, so it is four tasks:
-# bump and write the entry, check the commit it will be cut from, tag that
-# commit, publish the tag. `verify` is the fifth entry point and the one CI
-# calls: the same assertions, applied to a tag that already exists, so the
-# detector cannot drift from what the procedure enforces. Each refuses rather
-# than guesses; scripts/release.py holds the assertions.
+# A release is five acts with different preconditions: bump and write the entry,
+# check the commit it will be cut from, tag that commit, publish the tag, and
+# publish the rendering of it. `verify` and `verify-asset`, the two `check`
+# entries, are what CI calls — the same assertions applied to a tag and an asset
+# that already exist, so the detector cannot drift from what the procedure
+# enforces. Each refuses rather than guesses; scripts/release.py holds them.
 [tasks."release:prepare"]
 description = "Bump VERSION and open a CHANGELOG section (argument: the release date)"
 run = "python3 scripts/release.py prepare"
@@ -60,3 +60,15 @@ run = "python3 scripts/release.py push"
 [tasks."release:verify"]
 description = "Everything that must be true of a tag that exists (argument: the tag)"
 run = "python3 scripts/release.py verify"
+
+[tasks."release:build"]
+description = "Render the release asset for a tag into dist/ (argument: the tag)"
+run = "python3 scripts/release.py build"
+
+[tasks."release:verify-asset"]
+description = "Is this file the skill tree at that tag? (arguments: tag, path)"
+run = "python3 scripts/release.py verify-asset"
+
+[tasks.adopter]
+description = "The adopter's path against a published release (argument: optional tag)"
+run = "bash tests/adopter.sh"

@@ -6,12 +6,22 @@
     scripts/release.py tag "<headline>"             preflight, then create the annotated tag
     scripts/release.py push                         verify the tag, then publish it
     scripts/release.py verify <tag>                 everything a release tag must be
+    scripts/release.py build <tag>                  render the release asset into dist/
+    scripts/release.py verify-asset <tag> <path>    is this file the skill tree at the tag?
 
 `preflight` is about a tag that does not exist yet. Everything about a tag that
 does exist — annotated, its committed `VERSION` and `CHANGELOG.md`, its place in
 the date sequence, its commit on `main` and signed — is `verify_release`, which
 `push` runs before publishing and `verify` runs afterwards. CI runs `verify`, so
 the detector is the same code as the procedure.
+
+`build` and `verify-asset` are the same pair for the release's *asset*. The tag
+is the authority and the asset is a rendering of it, so `build` renders and
+`verify-asset` asks whether a given file is that tree. What it compares is the
+content — paths, executable bits, bytes — and not the archive, because tar and
+gzip versions disagree about headers and a check that only passes on the
+archiver that produced the file would fail on an adopter's machine for a reason
+that has nothing to do with the release.
 
 Two things are deliberately not here: editing the CHANGELOG entry (that is
 judgement) and pushing main (that is a merge, which has its own gate).
@@ -24,9 +34,13 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import gzip
+import hashlib
+import io
 import re
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -34,6 +48,7 @@ VERSION = REPO / "decisions" / "VERSION"
 CHANGELOG = REPO / "CHANGELOG.md"
 ALLOWED_SIGNERS = REPO / ".github" / "allowed_signers"
 DRS = REPO / "decisions" / "scripts" / "drs.py"
+DIST = REPO / "dist"
 
 # A release is a date, with a trailing letter for a second release in one day.
 # Fixed width, so release dates sort correctly as strings. This is the shape;
@@ -69,6 +84,21 @@ def run(*args: str) -> str:
             + (f": {detail}" if detail else ", with no output")
         )
     return result.stdout.strip()
+
+
+def run_bytes(*args: str) -> bytes:
+    """Binary stdout, for `git archive`. `try_run` is text mode and would mangle it."""
+    try:
+        result = subprocess.run(args, cwd=REPO, capture_output=True)
+    except FileNotFoundError:
+        raise Refused(f"{args[0]} is not on PATH; run through mise, or activate it first") from None
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).decode("utf-8", "replace").strip()
+        raise Refused(
+            f"{' '.join(args)} failed (exit {result.returncode})"
+            + (f": {detail}" if detail else ", with no output")
+        )
+    return result.stdout
 
 
 def ok(message: str) -> None:
@@ -165,6 +195,63 @@ def preceding_release(commit: str, exclude: str) -> str | None:
         if reached != commit and is_ancestor(reached, commit):
             candidates.append(tag)
     return max(candidates) if candidates else None
+
+
+def asset_name(tag: str) -> str:
+    """The release asset's filename. The tag is in it so a download says what it is."""
+    return f"decisions-{tag}.tar.gz"
+
+
+def repo_slug() -> str:
+    """`owner/repo` from origin, for the verify instructions in the release notes."""
+    url = run("git", "remote", "get-url", "origin")
+    slug = re.sub(r"\.git$", "", url.rstrip("/")).split(":")[-1].split("/")[-2:]
+    return "/".join(slug) if len(slug) == 2 else "owner/repo"
+
+
+def skill_tree(ref: str) -> bytes:
+    """`git archive` of the skill subtree at `ref`: uncompressed, unprefixed."""
+    return run_bytes("git", "archive", "--format=tar", f"{ref}:decisions")
+
+
+def manifest_of_tar(raw: bytes, prefix: str = "") -> dict[str, tuple[bool, str]]:
+    """Content identity of a tar: path -> (executable bit, sha256 of the bytes).
+
+    This, and not the compressed archive, is what "the asset is the tree at the
+    tag" means. Archive headers are not worth comparing: they carry ownership,
+    timestamps and format choices that differ between archivers and mean nothing
+    to an adopter. What can change what runs is a path, a bit, and a byte.
+    """
+    manifest: dict[str, tuple[bool, str]] = {}
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r") as archive:
+        for member in archive.getmembers():
+            if member.isdir():
+                continue
+            if not member.isfile():
+                raise Refused(
+                    f"{member.name} is not a regular file; an installed skill is files and directories only"
+                )
+            stream = archive.extractfile(member)
+            if stream is None:
+                raise Refused(f"{member.name} has no contents in the archive")
+            manifest[prefix + member.name] = (bool(member.mode & 0o111), hashlib.sha256(stream.read()).hexdigest())
+    return manifest
+
+
+def tree_manifest(ref: str) -> dict[str, tuple[bool, str]]:
+    """Every file under `decisions/` at `ref`, as the asset is expected to carry it."""
+    return manifest_of_tar(skill_tree(ref), prefix="decisions/")
+
+
+def changelog_section(text: str, version: str) -> str:
+    """One release's section of the CHANGELOG, without its heading."""
+    pattern = re.compile(CHANGELOG_HEADING.format(version=re.escape(version)), re.MULTILINE)
+    match = pattern.search(text)
+    if match is None:
+        raise Refused(f"CHANGELOG.md has no section for {version}")
+    rest = text[match.end() :]
+    following = re.search(r"^## ", rest, re.MULTILINE)
+    return (rest[: following.start()] if following else rest).strip() + "\n"
 
 
 def identity() -> str:
@@ -428,6 +515,143 @@ def cmd_push() -> int:
     return 0
 
 
+def build_asset(tag: str) -> Path:
+    """Render `tag` into `dist/`, deterministically.
+
+    The tag is the authority; this is a rendering of it, so the rendering has to
+    be reproducible or the checksum it is published with means nothing.
+    Everything that would otherwise vary is pinned: entries are sorted, every
+    timestamp is the tagged commit's, ownership is 0/0 with no names, and gzip's
+    header timestamp is zero.
+
+    `git archive` alone does not get there. It stamps entries with the *current*
+    time, and `SOURCE_DATE_EPOCH` does not change that (measured on git 2.56.1),
+    so the same tag archives to a different sha256 a second later. Re-packing
+    through `tarfile` is what makes the timestamps ours to fix.
+    """
+    epoch = int(run("git", "log", "-1", "--format=%ct", f"refs/tags/{tag}^{{commit}}"))
+    source = tarfile.open(fileobj=io.BytesIO(skill_tree(tag)), mode="r")
+
+    tar = io.BytesIO()
+    with tarfile.open(fileobj=tar, mode="w", format=tarfile.PAX_FORMAT) as rendered:
+        root = tarfile.TarInfo("decisions")
+        root.type = tarfile.DIRTYPE
+        root.mode = 0o755
+        root.mtime = epoch
+        rendered.addfile(root)
+
+        for member in sorted(source.getmembers(), key=lambda entry: entry.name):
+            info = tarfile.TarInfo(f"decisions/{member.name}")
+            info.mode = member.mode
+            info.mtime = epoch
+            if member.isdir():
+                info.type = tarfile.DIRTYPE
+                rendered.addfile(info)
+                continue
+            if not member.isfile():
+                raise Refused(
+                    f"{member.name} is not a regular file; an installed skill is files and directories only"
+                )
+            stream = source.extractfile(member)
+            if stream is None:
+                raise Refused(f"{member.name} has no contents at {tag}")
+            info.size = member.size
+            rendered.addfile(info, stream)
+
+    DIST.mkdir(exist_ok=True)
+    path = DIST / asset_name(tag)
+    path.write_bytes(gzip.compress(tar.getvalue(), compresslevel=9, mtime=0))
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    (DIST / "SHA256SUMS").write_text(f"{digest}  {path.name}\n", encoding="utf-8")
+    (DIST / "RELEASE-NOTES.md").write_text(release_notes(tag, path.name, digest), encoding="utf-8")
+    ok(f"rendered {path.name} ({digest})")
+    return path
+
+
+def release_notes(tag: str, name: str, digest: str) -> str:
+    """The release body: what changed, what the file is, and how to check it."""
+    slug = repo_slug()
+    return f"""
+## What changed
+
+{changelog_section(CHANGELOG.read_text(encoding="utf-8"), tag)}
+## The asset
+
+`{name}` is the skill directory as it stands at tag `{tag}` — the tree, and
+nothing about this repository that is not the skill. The tag is the authority;
+this file is a rendering of it.
+
+```
+{digest}  {name}
+```
+
+## Checking it
+
+```bash
+sha256sum -c SHA256SUMS
+gh attestation verify {name} --repo {slug}
+git clone --branch {tag} https://github.com/{slug} /tmp/gwl-decisions
+python3 /tmp/gwl-decisions/scripts/release.py verify-asset {tag} {name}
+```
+
+The last one rebuilds the tree from the tag and compares it with this file, so
+it needs no trust in how the archive was produced. It reports the same thing
+`--version` reports from inside the installed copy:
+
+```
+python3 decisions/scripts/drs.py --version
+```
+
+## Installing it
+
+Extract it wherever your harness looks for skills, and read
+`decisions/README.md` in this repository for both supported modes: vendored
+(commit the extraction) and fetched (download at check time). What is supported
+is a release. A fork is yours to keep and yours to maintain.
+"""
+
+
+def cmd_build(tag: str) -> int:
+    if is_namespaced(tag):
+        raise Refused(f"{tag} is not a release tag; there is no asset for it")
+    require_release_date(tag, "the tag to render")
+    verify_release(tag)
+    path = build_asset(tag)
+    if manifest_of_tar(path.read_bytes()) != tree_manifest(tag):
+        raise Refused("the file just rendered is not the tree at the tag; that is a defect in build, not in the release")
+    ok("the asset is the tree at the tag")
+    print(f"  next: gh release create {tag} --draft, attach dist/{path.name} and dist/SHA256SUMS, publish")
+    return 0
+
+
+def cmd_verify_asset(tag: str, path: str) -> int:
+    if is_namespaced(tag):
+        raise Refused(f"{tag} is not a release tag; it has no asset")
+    require_release_date(tag, "the tag the asset belongs to")
+    asset = Path(path)
+    if not asset.is_file():
+        raise Refused(f"no file at {asset}")
+    verify_release(tag)
+
+    expected = tree_manifest(tag)
+    actual = manifest_of_tar(asset.read_bytes())
+    if actual == expected:
+        ok(f"{asset.name} is the skill tree at {tag} ({len(expected)} files)")
+        return 0
+
+    missing = sorted(set(expected) - set(actual))
+    extra = sorted(set(actual) - set(expected))
+    changed = sorted(name for name in set(expected) & set(actual) if expected[name] != actual[name])
+    detail = []
+    if missing:
+        detail.append(f"missing: {', '.join(missing[:5])}{' …' if len(missing) > 5 else ''}")
+    if extra:
+        detail.append(f"not at {tag}: {', '.join(extra[:5])}{' …' if len(extra) > 5 else ''}")
+    if changed:
+        detail.append(f"differs: {', '.join(changed[:5])}{' …' if len(changed) > 5 else ''}")
+    raise Refused(f"{asset.name} is not the skill tree at {tag}; " + "; ".join(detail))
+
+
 def cmd_verify(tag: str) -> int:
     if is_namespaced(tag):
         note(f"{tag} is not a release tag; nothing to verify")
@@ -468,6 +692,15 @@ def main(argv: list[str] | None = None) -> int:
     verify = commands.add_parser("verify", help="everything a release tag must be")
     verify.add_argument("tag", help="the tag to verify, e.g. 2026-12-10")
     verify.set_defaults(func=lambda args: cmd_verify(args.tag))
+
+    build = commands.add_parser("build", help="render the release asset for a tag into dist/")
+    build.add_argument("tag", help="the tag to render, e.g. 2026-12-10")
+    build.set_defaults(func=lambda args: cmd_build(args.tag))
+
+    verify_asset = commands.add_parser("verify-asset", help="is this file the skill tree at the tag?")
+    verify_asset.add_argument("tag", help="the tag the asset belongs to")
+    verify_asset.add_argument("path", help="the asset file to check")
+    verify_asset.set_defaults(func=lambda args: cmd_verify_asset(args.tag, args.path))
 
     args = parser.parse_args(argv)
     try:

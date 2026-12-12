@@ -5,7 +5,9 @@ a real origin and a signing key. These are the parts that are arithmetic on
 strings, so they run in milliseconds and a failure says which one.
 """
 
+import io
 import sys
+import tarfile
 import unittest
 from pathlib import Path
 
@@ -106,6 +108,77 @@ class Identity(unittest.TestCase):
     def test_identity_is_the_hash_from_the_tool(self):
         # `drs.py --version` prints two lines; the second is the identity.
         self.assertRegex(release.identity(), r"^[0-9a-f]{12}$")
+
+
+class Manifest(unittest.TestCase):
+    """What "the asset is the tree at the tag" means: path, exec bit, bytes.
+
+    Deliberately not the archive's bytes. Two archivers render one tree
+    differently, and a check that compares headers fails on an adopter's machine
+    for a reason that has nothing to do with the release. `tests/release.sh`
+    checks the other half: that one archiver renders the same bytes twice.
+    """
+
+    @staticmethod
+    def tar(entries):
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w") as archive:
+            for name, mode, content in entries:
+                info = tarfile.TarInfo(name)
+                info.mode = mode
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+        return raw.getvalue()
+
+    def test_a_file_is_its_bytes(self):
+        manifest = release.manifest_of_tar(self.tar([("decisions/SKILL.md", 0o644, b"x")]))
+        self.assertIn("decisions/SKILL.md", manifest)
+        executable, _ = manifest["decisions/SKILL.md"]
+        self.assertFalse(executable)
+
+    def test_the_executable_bit_is_part_of_it(self):
+        executable, _ = release.manifest_of_tar(self.tar([("decisions/run.sh", 0o755, b"")]))[
+            "decisions/run.sh"
+        ]
+        self.assertTrue(executable)
+
+    def test_different_contents_differ(self):
+        first = release.manifest_of_tar(self.tar([("decisions/VERSION", 0o644, b"2026-12-10")]))
+        second = release.manifest_of_tar(self.tar([("decisions/VERSION", 0o644, b"2026-12-11")]))
+        self.assertNotEqual(first, second)
+
+    def test_directories_carry_nothing(self):
+        self.assertEqual(release.manifest_of_tar(self.tar([])), {})
+
+    def test_the_prefix_is_applied_to_every_entry(self):
+        manifest = release.manifest_of_tar(self.tar([("SKILL.md", 0o644, b"")]), prefix="decisions/")
+        self.assertEqual(list(manifest), ["decisions/SKILL.md"])
+
+    def test_a_symlink_is_refused(self):
+        # An installed skill is files and directories. A link in it points
+        # somewhere the release does not describe, so it is not rendered.
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w") as archive:
+            info = tarfile.TarInfo("decisions/link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/passwd"
+            archive.addfile(info)
+        with self.assertRaises(release.Refused):
+            release.manifest_of_tar(raw.getvalue())
+
+
+class ChangelogSection(unittest.TestCase):
+    def test_one_release_does_not_swallow_the_next(self):
+        text = "## 2026-12-10\n\nthe first\n\n## 2026-12-11\n\nthe second\n"
+        self.assertEqual(release.changelog_section(text, "2026-12-10"), "the first\n")
+
+    def test_the_last_section_runs_to_the_end(self):
+        text = "## 2026-12-10\n\nonly this\n"
+        self.assertEqual(release.changelog_section(text, "2026-12-10"), "only this\n")
+
+    def test_a_missing_section_is_refused(self):
+        with self.assertRaises(release.Refused):
+            release.changelog_section("## 2026-12-10\n", "2026-12-11")
 
 
 if __name__ == "__main__":

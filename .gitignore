@@ -2,3 +2,8 @@
 # stray run drops caches next to the sources.
 __pycache__/
 *.py[cod]
+
+# The release asset, rendered from a tag by `scripts/release.py build`. It is
+# published, never committed: the tag is the source and this is a rendering of
+# it, so a copy in the tree would be a second one to keep honest.
+dist/

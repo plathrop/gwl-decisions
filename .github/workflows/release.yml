@@ -1,0 +1,70 @@
+name: Release
+
+# Publishing happens on the tag, never on the branch: the tag is what an adopter
+# pins, so the release exists only once the tag has been verified. A tag pushed
+# by hand still reaches this workflow, and `verify` is what refuses it.
+#
+# Namespaced tags (`archive/x`) are excluded by the pattern rather than by a
+# step, so an annotation tag cannot start a release. The vocabulary is restated
+# here because a workflow trigger cannot call scripts/release.py; the shape
+# check itself stays in `verify`.
+on:
+  push:
+    tags:
+      - "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*"
+
+permissions:
+  contents: write # create the release and upload the asset
+  id-token: write # the OIDC token a build provenance attestation is signed with
+  attestations: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+
+      # The same assertions CI's release job runs, and the same code `push` runs
+      # before publishing the tag. Publishing must not rest on another job
+      # having passed: this is the gate in front of the artifact.
+      - name: verify the tag
+        run: python3 scripts/release.py verify "$GITHUB_REF_NAME"
+
+      - name: render the asset
+        run: python3 scripts/release.py build "$GITHUB_REF_NAME"
+
+      - name: attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/decisions-${{ github.ref_name }}.tar.gz
+
+      # A release is published once. With release immutability enabled, an asset
+      # cannot be replaced afterwards, so a re-run must refuse rather than
+      # half-publish; the repair for a wrong release is another release.
+      - name: publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists; a release is published once, and immutability makes an asset final" >&2
+            exit 1
+          fi
+          # Draft first, attach everything, then publish: immutability begins at
+          # publication, so a draft is the only window in which assets can be added.
+          gh release create "$tag" --draft --title "$tag" --notes-file dist/RELEASE-NOTES.md
+          gh release upload "$tag" "dist/decisions-$tag.tar.gz" dist/SHA256SUMS
+          gh release edit "$tag" --draft=false
+
+      # The publisher runs the adopter's path against what it just published:
+      # download, check the checksum, install, run, and compare with the tag.
+      - name: adopt it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/adopter.sh "$GITHUB_REF_NAME"

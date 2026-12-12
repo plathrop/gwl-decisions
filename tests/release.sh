@@ -152,6 +152,42 @@ ok "push published the tag"
 release verify "$first" >/dev/null
 ok "verify accepts the published tag"
 
+# The asset is a rendering of the tag, so the same tag has to render to the same
+# bytes twice, and what it renders has to be the tree. `git archive` alone is
+# neither: it stamps entries with the current time (and SOURCE_DATE_EPOCH does
+# not change that, measured on git 2.56.1), which is why build re-packs through
+# tarfile instead of publishing archive output.
+release build "$first" >/dev/null
+first_sum="$(sha256sum "dist/decisions-$first.tar.gz" | cut -d' ' -f1)"
+sleep 1
+release build "$first" >/dev/null
+[ "$first_sum" = "$(sha256sum "dist/decisions-$first.tar.gz" | cut -d' ' -f1)" ] ||
+    fail "build is not reproducible a second later"
+ok "the asset renders identically a second later"
+
+release verify-asset "$first" "dist/decisions-$first.tar.gz" >/dev/null
+ok "verify-asset accepts the rendered asset"
+
+# The artifact is the skill directory, not the repository.
+if tar tzf "dist/decisions-$first.tar.gz" | grep -qv '^decisions/'; then
+    fail "the asset carries something outside decisions/"
+fi
+[ -f dist/SHA256SUMS ] || fail "build did not write SHA256SUMS"
+(cd dist && sha256sum --strict --check SHA256SUMS) >/dev/null ||
+    fail "SHA256SUMS does not match the asset"
+ok "the asset is decisions/ only, and SHA256SUMS checks against it"
+
+# One changed byte in one file is exactly what the check exists to catch.
+mkdir -p "$tmp/tamper"
+tar xzf "dist/decisions-$first.tar.gz" -C "$tmp/tamper"
+printf '\n' >>"$tmp/tamper/decisions/VERSION"
+(cd "$tmp/tamper" && tar czf "$tmp/tampered.tar.gz" decisions)
+expect_refusal "an asset whose contents are not the tag" release verify-asset "$first" "$tmp/tampered.tar.gz"
+
+# A namespaced tag is an annotation, not a release, so it renders nothing.
+git tag -a "archive/records/initial" -m "an annotation, not a release"
+expect_refusal "an asset for a namespaced tag" release build "archive/records/initial"
+
 # `actions/checkout` fetches a tag build a second time with `+<sha>:refs/tags/<tag>`,
 # which force-points the local ref at the commit: the published tag is annotated,
 # the local one is not. A plain fetch refuses to correct that and exits 1 with no
