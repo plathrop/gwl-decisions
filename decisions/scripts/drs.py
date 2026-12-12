@@ -11,7 +11,7 @@ else. SKILL.md is the protocol this tool enforces.
 
     drs.py new "<title>" [--author NAME] [--reviewer NAME]...
     drs.py index
-    drs.py check [--strict]
+    drs.py check [--strict] [--verbose]
 
 The vocabulary below is the protocol's, not this file's. Four terms are used
 throughout without being defined here, and each is explained in SKILL.md:
@@ -20,8 +20,8 @@ throughout without being defined here, and each is explained in SKILL.md:
     live             Draft, Accepted or Amended — a decision still binding
     historical       Deprecated or Superseded — kept, but no longer current
     legacy exemption a record whose body predates the section format, listed
-                     in an adoption record's legacy_bodies (a warning is
-                     expected; the body must not be rewritten to silence it)
+                     in an adoption record's legacy_bodies (reported as legacy,
+                     not a warning; the body must not be rewritten to silence it)
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ REQUIRED_HEADINGS = (
 DO_NOTHING_HEADING = "### Do Nothing"
 
 # --strict promotes these warning kinds to errors. It deliberately does not
-# touch `legacy` (bodies the protocol forbids rewriting, so the warning is
+# touch `legacy` (bodies the protocol forbids rewriting, so the exemption is
 # permanent by design) or `judgement` (a heuristic a human has to settle).
 STRICT_PROMOTES = ("lint", "unmanaged")
 
@@ -492,12 +492,13 @@ class Finding:
     """One audit result.
 
     `kind` exists because --strict is a policy about categories, not about
-    severity: it promotes `unmanaged` and `lint` findings to errors and leaves
-    `legacy` (bodies the protocol forbids rewriting) and `judgement` (heuristics
-    a human has to settle) as warnings forever.
+    severity: it promotes `unmanaged` and `lint` warnings to errors and leaves
+    `judgement` (heuristics a human has to settle) as warnings. `legacy`
+    (bodies the protocol forbids rewriting) has its own level so permanent
+    adoption exemptions do not inflate warning counts or bury actionable output.
     """
 
-    level: str  # "error" | "warning"
+    level: str  # "error" | "warning" | "legacy"
     where: str
     message: str
     kind: str = "protocol"  # protocol | lint | unmanaged | legacy | judgement
@@ -762,7 +763,7 @@ def check_record(record: Record, corpus: Corpus) -> list[Finding]:
         if legacy:
             out.append(
                 Finding(
-                    "warning",
+                    "legacy",
                     where,
                     f"missing heading {heading!r} (legacy_bodies)",
                     kind="legacy",
@@ -780,7 +781,7 @@ def check_record(record: Record, corpus: Corpus) -> list[Finding]:
         # wrong about what the digits mean.
         out.append(
             Finding(
-                "warning",
+                "legacy",
                 where,
                 "dated legacy filename; expected NNNN-slug.md (legacy_bodies)",
                 kind="legacy",
@@ -791,7 +792,7 @@ def check_record(record: Record, corpus: Corpus) -> list[Finding]:
     elif not slug:
         out.append(
             Finding(
-                "warning",
+                "legacy",
                 where,
                 f"filename is not {expected} (legacy_bodies)",
                 kind="legacy",
@@ -802,7 +803,7 @@ def check_record(record: Record, corpus: Corpus) -> list[Finding]:
     elif record.id and match and slug.group(1) != match.group(1):
         message = f"filename numbers {slug.group(1)} but id is {record.id}"
         out.append(
-            Finding("warning", where, message + " (legacy_bodies)", kind="legacy")
+            Finding("legacy", where, message + " (legacy_bodies)", kind="legacy")
             if legacy
             else Finding("error", where, message)
         )
@@ -1446,6 +1447,76 @@ def cmd_index(args: argparse.Namespace) -> int:
     return 0
 
 
+_MISSING_HEADING_RE = re.compile(r"^missing heading ('[^']+') \(legacy_bodies\)$")
+_NUMBER_MISMATCH_RE = re.compile(r"^filename numbers \d+ but id is DR-\d+ \(legacy_bodies\)$")
+
+
+def _legacy_clause(message: str) -> tuple[str, str]:
+    """Return (detail, signature_key) for one non-heading legacy finding."""
+    if message.startswith("dated legacy filename"):
+        return "dated filename", "dated filename"
+    if _NUMBER_MISMATCH_RE.match(message):
+        return message.removesuffix(" (legacy_bodies)"), "filename/id number mismatch"
+    detail = message.removesuffix(" (legacy_bodies)")
+    if detail.startswith("filename is not "):
+        return detail, "non-canonical filename"
+    return detail, detail
+
+
+def _format_legacy(findings: list[Finding], *, verbose: bool = False) -> tuple[list[str], int]:
+    """Format legacy_bodies exemptions and return (lines, exempted_record_count).
+
+    By default, records that share the same deviation shape collapse onto one
+    line (naming the file directly when a shape has only one record). Under
+    `--verbose`, each exempted record gets its own line listing its exact
+    exempted checks.
+    """
+    by_file: dict[str, list[Finding]] = {}
+    for finding in findings:
+        by_file.setdefault(finding.where, []).append(finding)
+
+    per_file: list[tuple[str, str, str]] = []
+    for where, file_findings in by_file.items():
+        headings: list[str] = []
+        other_details: list[str] = []
+        other_keys: list[str] = []
+        for finding in file_findings:
+            match = _MISSING_HEADING_RE.match(finding.message)
+            if match:
+                headings.append(match.group(1))
+            else:
+                detail, key = _legacy_clause(finding.message)
+                other_details.append(detail)
+                other_keys.append(key)
+        detail_parts = list(other_details)
+        key_parts = list(other_keys)
+        if headings:
+            heading_clause = "missing " + ", ".join(headings)
+            detail_parts.append(heading_clause)
+            key_parts.append(heading_clause)
+        per_file.append((where, "; ".join(detail_parts), "; ".join(key_parts)))
+
+    if verbose:
+        lines = [f"legacy: {where} (legacy_bodies): {detail}" for where, detail, _ in per_file]
+        return lines, len(by_file)
+
+    groups: dict[str, list[tuple[str, str]]] = {}
+    for where, detail, sig in per_file:
+        groups.setdefault(sig, []).append((where, detail))
+
+    ordered = sorted(groups.items(), key=lambda item: -len(item[1]))
+    lines: list[str] = []
+    for sig, members in ordered:
+        if len(members) == 1:
+            where, detail = members[0]
+            lines.append(f"legacy: {where} (legacy_bodies): {detail}")
+        else:
+            lines.append(
+                f"legacy: {len(members)} record(s) via legacy_bodies: {sig} (--verbose to list)"
+            )
+    return lines, len(by_file)
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     directory = find_records_dir(args.dir)
     corpus = load(directory)
@@ -1461,12 +1532,25 @@ def cmd_check(args: argparse.Namespace) -> int:
                 finding.level = "error"
     errors = [f for f in findings if f.level == "error"]
     warnings = [f for f in findings if f.level == "warning"]
-    for finding in errors + warnings:
-        stream = sys.stderr if finding.level == "error" else sys.stdout
-        print(f"{finding.level}: {finding.where}: {finding.message}", file=stream)
+    legacy = [f for f in findings if f.level == "legacy"]
+
+    legacy_lines, legacy_records = _format_legacy(
+        legacy, verbose=getattr(args, "verbose", False)
+    )
+    for line in legacy_lines:
+        print(line, file=sys.stdout)
+    for finding in warnings:
+        print(f"{finding.level}: {finding.where}: {finding.message}", file=sys.stdout)
+    sys.stdout.flush()
+    for finding in errors:
+        print(f"{finding.level}: {finding.where}: {finding.message}", file=sys.stderr)
+
     total = len(corpus.records)
+    records_part = (
+        f"{total} record(s) ({legacy_records} legacy)" if legacy_records else f"{total} record(s)"
+    )
     print(
-        f"drs {_release()} ({_identity()}): {total} record(s), "
+        f"drs {_release()} ({_identity()}): {records_part}, "
         f"{len(errors)} error(s), {len(warnings)} warning(s)",
         file=sys.stderr if errors else sys.stdout,
     )
@@ -1547,7 +1631,13 @@ def main(argv: list[str] | None = None) -> int:
         "--strict",
         action="store_true",
         help="fail on tolerated findings too: unmanaged files and junk metadata "
-        "(adoption exemptions and duplicate-title warnings stay warnings)",
+        "(adoption exemptions and duplicate-title warnings stay non-fatal)",
+    )
+    check.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="list each legacy_bodies record individually instead of grouping by deviation",
     )
     check.set_defaults(func=cmd_check)
 

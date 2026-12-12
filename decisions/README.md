@@ -109,8 +109,9 @@ For a full migration, retrofit in place: add front matter, keep the bodies,
 keep the original decision dates, mint ids in chronological order, and record
 the adoption in one record carrying `legacy_bodies` — the enumerated ids whose
 bodies predate the section format. That list demotes their heading and
-filename findings to warnings, so a migrated corpus can pass `check` without
-rewriting the bodies the protocol forbids rewriting.
+filename findings to `legacy` exemptions (reported separately from warnings,
+grouped by deviation shape unless `--verbose` is passed), so a migrated corpus
+can pass `check` without rewriting the bodies the protocol forbids rewriting.
 
 Do not copy decisions forward, and do not move old records into an archive
 directory: `Deprecated` and `Superseded` already say a record is historical,

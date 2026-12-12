@@ -105,3 +105,14 @@ revision passes under this one.
 Release identity: `74af23fdd750`.
 
 ## Unreleased
+
+- **`drs.py check` separates `legacy_bodies` exemptions from warnings and groups them by deviation shape.**
+  Legacy heading and filename exemptions now report under `legacy:` instead of
+  `warning:`, are tallied beside the record count (`N record(s) (M legacy)`)
+  rather than in `warning(s)`, and collapse onto one line per shared deviation
+  shape by default so actionable warnings are not buried on retrofitted corpora.
+  Pass `--verbose` / `-v` to list each exempted record individually. Exit codes
+  under default and `--strict` are unchanged; `unmanaged` files remain per-file.
+- **`drs.py check` prints legacy summaries and warnings before errors** (flushing
+  `stdout` before `stderr`), so failures sit directly above the summary line at
+  the bottom of terminal and CI output.

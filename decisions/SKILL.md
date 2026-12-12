@@ -186,7 +186,7 @@ supersedes: []
 | `status.by`     | when state is `Amended`, `Deprecated`, or `Superseded` | The record that caused the **current** state: one id, or a list when a supersession split the decision. Only `Superseded` may name more than one.                                                                        |
 | `status.date`   | optional                                               | When the state changed. Omitted means "same as `date`, or recoverable from git".                                                                                                                                         |
 | `supersedes`    | when this record supersedes anything                   | The ids it replaces.                                                                                                                                                                                                     |
-| `legacy_bodies` | on an adoption record                                  | Ids whose bodies predate this section format. Demotes their heading and filename checks to warnings; changes nothing else.                                                                                               |
+| `legacy_bodies` | on an adoption record                                  | Ids whose bodies predate this section format. Exempts their heading and filename checks from errors (reported as `legacy`, not warnings); changes nothing else.                                                          |
 
 Titles and summaries carry no leading or trailing whitespace: the index is a
 table, and a cell cannot hold it. The audit reports it rather than trimming it,
@@ -242,10 +242,10 @@ reconstructed decision keeps its original `date` and takes the next free id,
 which is why the index carries the date.
 
 A mismatch between filename and id is an error, except for records listed in an
-adoption record's `legacy_bodies`, where it is a warning: adoption keeps legacy
-filenames because renaming them breaks inbound links from specs and
-instructions that are often immutable by convention. The id in front matter,
-and the index, are authoritative; see *Adopting this in an existing
+adoption record's `legacy_bodies`, where it is reported as a `legacy` exemption:
+adoption keeps legacy filenames because renaming them breaks inbound links from
+specs and instructions that are often immutable by convention. The id in front
+matter, and the index, are authoritative; see *Adopting this in an existing
 repository*.
 
 ### Context
@@ -551,10 +551,11 @@ that directory, recursively, and always skips the generated index —
 `README.md` in that directory is a view of the records, never one of them.
 
 ```bash
-python3 scripts/drs.py new "<title>"   # scaffold the next record from assets/template
-python3 scripts/drs.py index           # regenerate docs/decisions/README.md
-python3 scripts/drs.py check           # audit the set; exit 1 on errors
-python3 scripts/drs.py check --strict  # fail on tolerated findings too
+python3 scripts/drs.py new "<title>"     # scaffold the next record from assets/template
+python3 scripts/drs.py index             # regenerate docs/decisions/README.md
+python3 scripts/drs.py check             # audit the set; exit 1 on errors
+python3 scripts/drs.py check --strict    # fail on tolerated findings too
+python3 scripts/drs.py check --verbose   # list each legacy_bodies record individually
 ```
 
 `check` verifies what can be verified mechanically:
@@ -580,14 +581,15 @@ python3 scripts/drs.py check --strict  # fail on tolerated findings too
 - the index is current and complete;
 - near-duplicate titles among live records are flagged for a human.
 
-`--strict` promotes tolerated findings to errors — unmanaged files and junk
-metadata — and deliberately leaves two alone. A `legacy` finding (a heading or
-filename demoted by `legacy_bodies`) stays a warning forever, because the only
-way to silence it would be to rewrite a body the protocol forbids rewriting. A
-`judgement` finding (the duplicate-title heuristic) stays a warning too: a guess
-about whether two decisions are the same is not something a build should fail
-on. So `--strict` means "this corpus is clean", except where clean is either
-impossible or not mechanical.
+`--strict` promotes tolerated warnings to errors — unmanaged files and junk
+metadata — and deliberately leaves two findings non-fatal. A `legacy` finding (a
+heading or filename exempted by `legacy_bodies`) is reported separately from
+warnings, grouped by deviation shape unless `--verbose` is passed, because the
+only way to silence it would be to rewrite a body the protocol forbids
+rewriting. A `judgement` finding (the duplicate-title heuristic) stays a
+warning: a guess about whether two decisions are the same is not something a
+build should fail on. So `--strict` means "this corpus is clean", except where
+clean is either impossible or not mechanical.
 
 The heading checks compare whole lines as exact strings. That is
 deliberate: they can report a missing section and cannot report a content
@@ -720,10 +722,11 @@ warning line.
    name to a list of names is a visible diff against a record.
 
 `legacy_bodies` demotes the heading checks and the filename/id check to
-warnings for exactly the ids it lists, and changes nothing else. Every
-listed id must resolve to a managed record: an unresolvable id is an error,
-because the list is the one place the exemption is supposed to be
-trustworthy.
+`legacy` exemptions (reported separately from warnings, grouped by deviation
+shape unless `--verbose` is passed) for exactly the ids it lists, and changes
+nothing else. Every listed id must resolve to a managed record: an unresolvable
+id is an error, because the list is the one place the exemption is supposed to
+be trustworthy.
 Listing a record whose body conforms anyway is a warning worth pruning. If
 several records carry the field, their lists union.
 

@@ -126,6 +126,16 @@ class CorpusCase(unittest.TestCase):
     def warnings(self, **kwargs) -> list[str]:
         return [f.message for f in self.findings(**kwargs) if f.level == "warning"]
 
+    def legacy(self, **kwargs) -> list[str]:
+        return [f.message for f in self.findings(**kwargs) if f.level == "legacy"]
+
+    def run_check(self, *, strict: bool = False, verbose: bool = False) -> tuple[int, str, str]:
+        args = type("Args", (), {"dir": str(self.dir), "strict": strict, "verbose": verbose})()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = drs.cmd_check(args)
+        return code, out.getvalue(), err.getvalue()
+
     def index(self) -> str:
         args = type("Args", (), {"dir": str(self.dir)})()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -676,7 +686,8 @@ class LegacyBodies(CorpusCase):
             front_matter(id="DR-0002", title="Adoption", legacy_bodies='["DR-0001"]') + BODY,
             slug="adoption",
         )
-        self.assertIn("missing heading '### Do Nothing' (legacy_bodies)", self.warnings())
+        self.assertIn("missing heading '### Do Nothing' (legacy_bodies)", self.legacy())
+        self.assertEqual(self.warnings(), [])
         self.assertNotIn("missing heading '### Do Nothing'", self.errors())
 
     def test_filename_mismatch_demoted_for_listed_records(self):
@@ -686,7 +697,8 @@ class LegacyBodies(CorpusCase):
             front_matter(id="DR-0002", title="Adoption", legacy_bodies='["DR-0001"]') + BODY,
             slug="adoption",
         )
-        self.assertTrue(any("(legacy_bodies)" in w and "filename" in w for w in self.warnings()))
+        self.assertTrue(any("(legacy_bodies)" in f and "filename" in f for f in self.legacy()))
+        self.assertEqual(self.warnings(), [])
 
     def test_unresolvable_listed_id_is_an_error(self):
         self.record(1, front_matter(legacy_bodies='["DR-0009"]') + BODY)
@@ -707,7 +719,7 @@ class LegacyBodies(CorpusCase):
             slug="adoption",
         )
         self.assertFalse(any("already conforms; prune it" in w for w in self.warnings()))
-        self.assertIn("filename numbers 0003 but id is DR-0001 (legacy_bodies)", self.warnings())
+        self.assertIn("filename numbers 0003 but id is DR-0001 (legacy_bodies)", self.legacy())
 
     def test_listing_a_conforming_record_warns(self):
         self.record(1, front_matter() + BODY, slug="a")
@@ -727,6 +739,7 @@ class LegacyBodies(CorpusCase):
         )
         self.index()
         self.assertEqual(self.errors(strict=True), [])
+        self.assertEqual(self.warnings(strict=True), [])
 
     def test_a_dated_legacy_filename_is_described_as_dated(self):
         # The old message read the year as a record number: "filename numbers
@@ -735,6 +748,203 @@ class LegacyBodies(CorpusCase):
         self.index()
         self.assertIn("dated filename; expected NNNN-slug.md", self.errors())
         self.assertIn("dated filename; expected NNNN-slug.md", self.errors(strict=True))
+
+    def test_uniform_legacy_records_group_to_one_line_and_verbose_lists_each(self):
+        legacy_body = "# Legacy\n\n## Context\n\n## Decision\n\n## Consequences\n"
+        for i in range(1, 4):
+            self.write(
+                f"2026-09-0{i}-old-{i}.md",
+                front_matter(id=f"DR-000{i}", title=f"Old {i}") + legacy_body,
+            )
+        self.record(
+            4,
+            front_matter(
+                id="DR-0004",
+                title="Adoption",
+                legacy_bodies='["DR-0001", "DR-0002", "DR-0003"]',
+            )
+            + BODY,
+            slug="adoption",
+        )
+        self.index()
+
+        code, out, err = self.run_check(strict=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 2, out)
+        self.assertEqual(
+            lines[0],
+            "legacy: 3 record(s) via legacy_bodies: dated filename; "
+            "missing '## Alternatives Considered', '## References', '### Do Nothing' "
+            "(--verbose to list)",
+        )
+        self.assertIn("4 record(s) (3 legacy), 0 error(s), 0 warning(s)", lines[1])
+
+        code, out, err = self.run_check(strict=True, verbose=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        vlines = out.splitlines()
+        self.assertEqual(len(vlines), 4, out)
+        self.assertEqual(
+            vlines[0],
+            "legacy: 2026-09-01-old-1.md (legacy_bodies): dated filename; "
+            "missing '## Alternatives Considered', '## References', '### Do Nothing'",
+        )
+        self.assertEqual(
+            vlines[2],
+            "legacy: 2026-09-03-old-3.md (legacy_bodies): dated filename; "
+            "missing '## Alternatives Considered', '## References', '### Do Nothing'",
+        )
+        self.assertIn("4 record(s) (3 legacy), 0 error(s), 0 warning(s)", vlines[3])
+
+    def test_single_legacy_outlier_names_its_file_directly(self):
+        legacy_body = "# Legacy\n\n## Context\n\n## Decision\n\n## Consequences\n"
+        self.write("2026-09-01-old-1.md", front_matter(id="DR-0001", title="Old 1") + legacy_body)
+        self.write("2026-09-02-old-2.md", front_matter(id="DR-0002", title="Old 2") + legacy_body)
+        self.write(
+            "2026-09-03-outlier.md",
+            front_matter(id="DR-0003", title="Outlier") + "# Outlier\n\n## Context\n",
+        )
+        self.record(
+            4,
+            front_matter(
+                id="DR-0004",
+                title="Adoption",
+                legacy_bodies='["DR-0001", "DR-0002", "DR-0003"]',
+            )
+            + BODY,
+            slug="adoption",
+        )
+        self.index()
+
+        code, out, err = self.run_check(strict=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 3, out)
+        self.assertIn("legacy: 2 record(s) via legacy_bodies:", lines[0])
+        self.assertEqual(
+            lines[1],
+            "legacy: 2026-09-03-outlier.md (legacy_bodies): dated filename; "
+            "missing '## Decision', '## Consequences', '## Alternatives Considered', "
+            "'## References', '### Do Nothing'",
+        )
+        self.assertIn("4 record(s) (3 legacy), 0 error(s), 0 warning(s)", lines[2])
+
+    def test_number_mismatches_group_when_multiple_and_detail_in_verbose(self):
+        self.write("0010-alpha.md", front_matter(id="DR-0001", title="Alpha") + BODY)
+        self.write("0011-beta.md", front_matter(id="DR-0002", title="Beta") + BODY)
+        self.record(
+            3,
+            front_matter(
+                id="DR-0003", title="Adoption", legacy_bodies='["DR-0001", "DR-0002"]'
+            )
+            + BODY,
+            slug="adoption",
+        )
+        self.index()
+
+        code, out, err = self.run_check(strict=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn(
+            "legacy: 2 record(s) via legacy_bodies: filename/id number mismatch (--verbose to list)",
+            out,
+        )
+
+        code, out, err = self.run_check(strict=True, verbose=True)
+        self.assertEqual(code, 0)
+        self.assertIn(
+            "legacy: 0010-alpha.md (legacy_bodies): filename numbers 0010 but id is DR-0001", out
+        )
+        self.assertIn(
+            "legacy: 0011-beta.md (legacy_bodies): filename numbers 0011 but id is DR-0002", out
+        )
+
+    def test_unmanaged_files_stay_per_file_warnings(self):
+        self.write("notes-a.md", "No front matter.\n")
+        self.write("notes-b.md", "No front matter.\n")
+        self.record(1, front_matter() + BODY)
+        self.index()
+
+        code, out, err = self.run_check(strict=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn("warning: notes-a.md: no front matter", out)
+        self.assertIn("warning: notes-b.md: no front matter", out)
+        self.assertIn("1 record(s), 0 error(s), 2 warning(s)", out)
+
+    def test_non_canonical_filenames_group_and_verbose_expands(self):
+        self.write("alpha.md", front_matter(id="DR-0001", title="Alpha") + BODY)
+        self.write("beta.md", front_matter(id="DR-0002", title="Beta") + BODY)
+        self.record(
+            3,
+            front_matter(
+                id="DR-0003", title="Adoption", legacy_bodies='["DR-0001", "DR-0002"]'
+            )
+            + BODY,
+            slug="adoption",
+        )
+        self.index()
+
+        code, out, err = self.run_check(strict=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertIn(
+            "legacy: 2 record(s) via legacy_bodies: non-canonical filename (--verbose to list)",
+            out,
+        )
+
+        code, out, err = self.run_check(strict=True, verbose=True)
+        self.assertEqual(code, 0)
+        self.assertIn(
+            "legacy: alpha.md (legacy_bodies): filename is not NNNN-slug.md with a lowercase hyphenated slug",
+            out,
+        )
+        self.assertIn(
+            "legacy: beta.md (legacy_bodies): filename is not NNNN-slug.md with a lowercase hyphenated slug",
+            out,
+        )
+
+    def test_judgement_warning_stays_visible_and_counted_separately_from_legacy(self):
+        legacy_body = "# Legacy\n\n## Context\n\n## Decision\n\n## Consequences\n"
+        self.write("2026-09-01-old-1.md", front_matter(id="DR-0001", title="Old One") + legacy_body)
+        self.write("2026-09-02-old-2.md", front_matter(id="DR-0002", title="Old Two") + legacy_body)
+        self.record(
+            3,
+            front_matter(
+                id="DR-0003",
+                title="Workstation management boundary",
+                legacy_bodies='["DR-0001", "DR-0002"]',
+            )
+            + BODY,
+            slug="adoption",
+        )
+        self.record(
+            4,
+            front_matter(id="DR-0004", title="Workstation boundary management") + BODY,
+            slug="boundary",
+        )
+        self.index()
+
+        code, out, err = self.run_check(strict=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 3, out)
+        self.assertTrue(lines[0].startswith("legacy: 2 record(s) via legacy_bodies:"))
+        self.assertTrue(lines[1].startswith("warning: 0004-boundary.md:"))
+        self.assertIn("4 record(s) (2 legacy), 0 error(s), 1 warning(s)", lines[2])
+
+    def test_clean_corpus_omits_legacy_tally_from_summary(self):
+        self.record(1, front_matter() + BODY)
+        self.index()
+        code, out, err = self.run_check(strict=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertNotIn("legacy", out)
+        self.assertIn("1 record(s), 0 error(s), 0 warning(s)", out)
 
 
 class StrictPolicy(CorpusCase):
@@ -1224,6 +1434,51 @@ class Commands(CorpusCase):
         with contextlib.redirect_stderr(err):
             self.assertEqual(drs.main(["check", "--dir", str(self.dir / "nope")]), 1)
         self.assertIn("is not a directory", err.getvalue())
+
+    def test_warnings_and_legacy_print_before_errors(self):
+        self.write("2026-09-01-old.md", front_matter(id="DR-0001", title="Old") + BODY)
+        self.record(
+            2,
+            front_matter(id="DR-0002", title="Adoption", legacy_bodies='["DR-0001"]') + BODY,
+            slug="adoption",
+        )
+        self.write("notes.md", "No front matter.\n")
+        self.record(3, front_matter(id="DR-0003", title="Broken") + "## Context\n", slug="broken")
+        self.index()
+
+        # Route both stdout and stderr into one buffer to observe combined
+        # terminal / CI ordering: legacy and warnings first, errors last, then summary.
+        combined = io.StringIO()
+        with contextlib.redirect_stdout(combined), contextlib.redirect_stderr(combined):
+            code = drs.main(["check", "--dir", str(self.dir)])
+        self.assertEqual(code, 1)
+        lines = combined.getvalue().splitlines()
+        legacy_idx = next(i for i, line in enumerate(lines) if line.startswith("legacy:"))
+        warn_idx = next(i for i, line in enumerate(lines) if line.startswith("warning:"))
+        error_idx = next(i for i, line in enumerate(lines) if line.startswith("error:"))
+        self.assertLess(legacy_idx, warn_idx)
+        self.assertLess(warn_idx, error_idx)
+        self.assertTrue(lines[-1].startswith("drs "))
+
+    def test_verbose_flag_is_accepted_by_cli(self):
+        self.write("2026-09-01-old-1.md", front_matter(id="DR-0001", title="Old 1") + BODY)
+        self.write("2026-09-02-old-2.md", front_matter(id="DR-0002", title="Old 2") + BODY)
+        self.record(
+            3,
+            front_matter(
+                id="DR-0003", title="Adoption", legacy_bodies='["DR-0001", "DR-0002"]'
+            )
+            + BODY,
+            slug="adoption",
+        )
+        self.index()
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = drs.main(["check", "--strict", "--verbose", "--dir", str(self.dir)])
+        self.assertEqual(code, 0)
+        self.assertIn("legacy: 2026-09-01-old-1.md (legacy_bodies): dated filename", out.getvalue())
+        self.assertIn("legacy: 2026-09-02-old-2.md (legacy_bodies): dated filename", out.getvalue())
 
 
 class Identity(unittest.TestCase):
