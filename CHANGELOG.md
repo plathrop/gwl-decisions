@@ -69,7 +69,7 @@ is small; the point is that the machinery cut it.
 
 Release identity: `da38be70fe96`.
 
-## Unreleased
+## 2026-12-12
 
 A release now publishes a file, so an adopter who cannot clone has something to
 install. No format change: a corpus that passes `check` under the previous
@@ -101,3 +101,7 @@ revision passes under this one.
 - **`scripts/release.py` gained `build` and `verify-asset`**, and a `Release`
   workflow publishes on the tag and then runs the adopter's path against what it
   published. `tests/adopter.sh` is that path and runs on its own.
+
+Release identity: `74af23fdd750`.
+
+## Unreleased
